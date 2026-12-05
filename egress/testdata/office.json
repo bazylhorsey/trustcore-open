@@ -1,0 +1,55 @@
+{
+  "type": "egress-manifest/v1",
+  "issued": "2027-01-15",
+  "mode": "allowlist",
+  "destinations": [
+    {
+      "id": "updates",
+      "host": "updates.vendor.example",
+      "ports": [443],
+      "protocol": "https",
+      "where": "outside",
+      "purpose": "Download signed software updates",
+      "carries": "metadata",
+      "details": "The box's id and current version number. No office content.",
+      "starts": "box",
+      "approval": "none"
+    },
+    {
+      "id": "clock",
+      "host": "time.vendor.example",
+      "ports": [123],
+      "protocol": "ntp",
+      "where": "outside",
+      "purpose": "Keep the clock on the box right",
+      "carries": "nothing",
+      "details": "A standard time request.",
+      "starts": "box",
+      "approval": "none"
+    },
+    {
+      "id": "office-mail",
+      "host": "10.20.0.5",
+      "ports": [993, 587],
+      "protocol": "imap+smtp",
+      "where": "office",
+      "purpose": "Read and send mail through the office's own mail server",
+      "carries": "content",
+      "details": "Messages the assistant reads or a person approved for sending.",
+      "starts": "person",
+      "approval": "none"
+    },
+    {
+      "id": "cloud-mail",
+      "host": "*.mail.provider.example",
+      "ports": [443],
+      "protocol": "https",
+      "where": "outside",
+      "purpose": "Send an email a person approved, through the office's cloud mail account",
+      "carries": "content",
+      "details": "The exact message the person saw and approved, and nothing else.",
+      "starts": "person",
+      "approval": "each-time"
+    }
+  ]
+}

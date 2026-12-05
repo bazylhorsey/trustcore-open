@@ -1,0 +1,22 @@
+# Built commands
+/trustcore-verify
+/trustcore-verify.exe
+/dist/
+
+# What the demo writes
+/demo-out/
+
+# Go
+*.test
+*.out
+coverage.*
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Keys never belong in the repository
+*.key
+*.pem

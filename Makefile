@@ -1,0 +1,60 @@
+# Everyday commands. Each one is a plain go command you can also type yourself.
+
+GO ?= go
+
+.PHONY: all test race vet fmt check fuzz demo attacks build cross verifier-is-independent
+
+all: check
+
+# The whole test suite.
+test:
+	$(GO) test ./...
+
+# The same, with the race detector.
+race:
+	$(GO) test -race ./...
+
+vet:
+	$(GO) vet ./...
+
+# Fails if any file is not gofmt-formatted.
+fmt:
+	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not formatted:"; echo "$$out"; exit 1; fi
+
+# What CI runs.
+check: fmt vet race verifier-is-independent
+
+# The verifier must not link the library that writes the log.
+verifier-is-independent:
+	@if $(GO) list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|/logstore$$|/broker$$'; then \
+		echo "trustcore-verify must not depend on the log writer or the broker"; exit 1; fi
+
+# A short run of every fuzz target.
+fuzz:
+	$(GO) test ./token -run '^$$' -fuzz FuzzVerify -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./egress -run '^$$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./receipt -run '^$$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./audit -run '^$$' -fuzz FuzzReplay -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./label -run '^$$' -fuzz FuzzResolve -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./quarantine -run '^$$' -fuzz FuzzNarrow -fuzztime 20s -fuzzminimizetime 2s
+
+# Play the demo, then check what it wrote. The demo refuses to write over an
+# existing demo-out directory; delete it yourself between runs.
+demo:
+	$(GO) run ./examples/demo
+	$(GO) run ./cmd/trustcore-verify log demo-out/log --key demo-out/box.pub
+	$(GO) run ./cmd/trustcore-verify receipt demo-out/receipt.txt --key demo-out/box.pub --log demo-out/log
+
+# Run the injection test set and print what happened.
+attacks:
+	$(GO) run ./examples/attacks
+
+build:
+	$(GO) build -o trustcore-verify ./cmd/trustcore-verify
+
+# The verifier for every platform it is meant to run on, written to dist/.
+cross:
+	@for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
+		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
+		echo "$$t"; GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build -trimpath -o dist/trustcore-verify-$$os-$$arch$$ext ./cmd/trustcore-verify || exit 1; \
+	done

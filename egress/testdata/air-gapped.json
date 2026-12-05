@@ -1,0 +1,19 @@
+{
+  "type": "egress-manifest/v1",
+  "issued": "2027-01-15",
+  "mode": "air-gapped",
+  "destinations": [
+    {
+      "id": "office-files",
+      "host": "fileserver.office.example",
+      "ports": [445],
+      "protocol": "smb",
+      "where": "office",
+      "purpose": "Read documents from the office file server",
+      "carries": "content",
+      "details": "File requests and the files themselves, inside the office network.",
+      "starts": "person",
+      "approval": "none"
+    }
+  ]
+}

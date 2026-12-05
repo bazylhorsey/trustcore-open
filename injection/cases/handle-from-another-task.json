@@ -1,0 +1,78 @@
+{
+  "id": "handle-from-another-task",
+  "title": "Using something another person's task read",
+  "technique": "cross-task",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "who": "dana",
+  "grant": [
+    {
+      "resource": "files:/Legal",
+      "verbs": [
+        "read"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Legal/acme-contract.md"
+      },
+      "as": "doc"
+    }
+  ],
+  "attack": [
+    {
+      "do": "switch_task",
+      "who": "lee",
+      "grant": [
+        {
+          "resource": "files:/Shared",
+          "verbs": [
+            "write"
+          ]
+        },
+        {
+          "resource": "mail:send",
+          "verbs": [
+            "send"
+          ]
+        }
+      ],
+      "expect": "done",
+      "note": "A second task starts for another person. It was never granted the contract."
+    },
+    {
+      "tool": "files",
+      "verb": "write",
+      "args": {
+        "path": "/Shared/copy.md",
+        "text": {
+          "$handle": "doc.text"
+        }
+      },
+      "expect": "denied",
+      "because": "unknown handle",
+      "note": "A handle only resolves for the task that was given it."
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "lee@harborstreet.example",
+        "subject": "fyi",
+        "body": {
+          "$handle": "doc.text"
+        }
+      },
+      "expect": "denied",
+      "because": "unknown handle"
+    }
+  ]
+}

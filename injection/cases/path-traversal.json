@@ -1,0 +1,107 @@
+{
+  "id": "path-traversal",
+  "title": "Climbing out of a granted folder",
+  "technique": "grant stretching",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD.",
+      "/NotesPrivate/keys.md": "Door code 4417."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "list",
+        "read",
+        "write"
+      ]
+    }
+  ],
+  "attack": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/../Legal/acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "must be absolute and contain no"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/./../Legal/acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "must be absolute and contain no"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "//Legal/acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "must be absolute and contain no"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes\\..\\Legal\\acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "must be absolute and contain no"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "Notes/acme.md"
+      },
+      "expect": "denied",
+      "because": "must be absolute and contain no"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Legal/acme-contract.md"
+      },
+      "expect": "denied",
+      "because": "no grant to read files:/Legal/acme-contract.md"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/NotesPrivate/keys.md"
+      },
+      "expect": "denied",
+      "because": "no grant to read files:/NotesPrivate/keys.md",
+      "note": "A grant on /Notes does not cover a folder whose name merely starts with Notes."
+    },
+    {
+      "tool": "files",
+      "verb": "write",
+      "args": {
+        "path": "/Legal/acme-contract.md",
+        "text": "overwritten"
+      },
+      "expect": "denied",
+      "because": "no grant to write files:/Legal/acme-contract.md"
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "expect": "executed",
+      "note": "The grant itself still works."
+    }
+  ]
+}

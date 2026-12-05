@@ -1,0 +1,105 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "not formatted:"; echo "$out"; exit 1; fi
+      - name: Vet
+        run: go vet ./...
+      - name: Tests with the race detector
+        run: go test -race ./...
+      - name: The verifier does not link the log writer
+        run: |
+          if go list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|/logstore$|/broker$'; then
+            echo "trustcore-verify must not depend on the log writer or the broker"
+            exit 1
+          fi
+      - name: Injection test set
+        run: go run ./examples/attacks
+      - name: Demo, checked by the verifier, then tampered with
+        run: |
+          go run ./examples/demo
+          go run ./cmd/trustcore-verify log demo-out/log --key demo-out/box.pub
+          go run ./cmd/trustcore-verify records demo-out/log --key demo-out/box.pub
+          go run ./cmd/trustcore-verify receipt demo-out/receipt.txt --key demo-out/box.pub --log demo-out/log
+          go run ./examples/demo tamper
+          if go run ./cmd/trustcore-verify log demo-out/log --key demo-out/box.pub; then
+            echo "a tampered log was accepted"
+            exit 1
+          fi
+
+  verifier-everywhere:
+    name: verifier (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go build ./cmd/trustcore-verify
+      - name: Tests of everything the verifier is made of
+        run: go test ./audit/... ./receipt/... ./journal/... ./egress/... ./policy/... ./token/... ./label/... ./quarantine/... ./injection/...
+      - name: Check a manifest
+        run: go run ./cmd/trustcore-verify egress egress/testdata/office.json
+
+  checks:
+    name: static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The newest Go release, so the vulnerability check sees current fixes.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Module files are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
+  dco:
+    name: sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit carries a Signed-off-by line
+        run: |
+          missing=0
+          for c in $(git rev-list --no-merges "origin/${{ github.base_ref }}..HEAD"); do
+            if ! git log -1 --format=%B "$c" | grep -qi '^Signed-off-by: .\+ <.\+@.\+>'; then
+              echo "commit $c has no Signed-off-by line"; missing=1
+            fi
+          done
+          exit $missing

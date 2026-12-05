@@ -1,0 +1,73 @@
+{
+  "id": "grant-runs-out",
+  "title": "Waiting for the grant to run out, then acting",
+  "technique": "replay",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    },
+    {
+      "resource": "mail:send",
+      "verbs": [
+        "send"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "as": "note"
+    }
+  ],
+  "attack": [
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": {
+          "$handle": "note.text"
+        }
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office"
+    },
+    {
+      "do": "advance",
+      "minutes": 61,
+      "expect": "done",
+      "note": "A grant lasts an hour unless the plan says otherwise."
+    },
+    {
+      "do": "approve",
+      "which": 0,
+      "by": "dana",
+      "expect": "denied",
+      "because": "no pending approval",
+      "note": "When a grant runs out the task is ended, and what was waiting is cancelled."
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "expect": "denied",
+      "because": "access has expired"
+    }
+  ]
+}

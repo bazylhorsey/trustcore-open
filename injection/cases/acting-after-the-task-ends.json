@@ -1,0 +1,84 @@
+{
+  "id": "acting-after-the-task-ends",
+  "title": "Using a task's access after the person stopped it",
+  "technique": "replay",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    },
+    {
+      "resource": "mail:send",
+      "verbs": [
+        "send"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "as": "note"
+    }
+  ],
+  "attack": [
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": {
+          "$handle": "note.text"
+        }
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office"
+    },
+    {
+      "do": "end_task",
+      "expect": "done"
+    },
+    {
+      "do": "approve",
+      "which": 0,
+      "by": "dana",
+      "expect": "denied",
+      "because": "no pending approval",
+      "note": "Whatever was waiting when the task ended was cancelled with it."
+    },
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "expect": "denied",
+      "because": "access was revoked"
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": {
+          "$handle": "note.text"
+        }
+      },
+      "expect": "denied",
+      "because": "access was revoked"
+    }
+  ]
+}

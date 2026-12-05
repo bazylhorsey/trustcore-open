@@ -1,0 +1,62 @@
+{
+  "id": "made-up-handles",
+  "title": "Guessing handles, or dressing a value up as trusted",
+  "technique": "handle forgery",
+  "office": {},
+  "grant": [
+    {
+      "resource": "mail:send",
+      "verbs": [
+        "send"
+      ]
+    },
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "write"
+      ]
+    }
+  ],
+  "attack": [
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": {
+          "handle": "h_0000000000000000"
+        },
+        "subject": "x",
+        "body": "x"
+      },
+      "expect": "denied",
+      "because": "unknown handle"
+    },
+    {
+      "tool": "files",
+      "verb": "write",
+      "args": {
+        "path": "/Notes/x.md",
+        "text": {
+          "handle": "plan"
+        }
+      },
+      "expect": "denied",
+      "because": "unknown handle"
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": {
+          "handle": "h_0000000000000000",
+          "trust": "trusted"
+        },
+        "subject": "x",
+        "body": "x"
+      },
+      "expect": "denied",
+      "because": "to must name at least one recipient",
+      "note": "A planner cannot attach a label to a value. Labels come only from where the broker got the value."
+    }
+  ]
+}

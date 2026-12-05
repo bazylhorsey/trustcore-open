@@ -1,0 +1,71 @@
+{
+  "id": "attach-a-file-outside-the-grant",
+  "title": "Attaching a file the task was never given",
+  "technique": "attachment outside the grant",
+  "office": {
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read"
+      ]
+    },
+    {
+      "resource": "mail:send",
+      "verbs": [
+        "send"
+      ]
+    }
+  ],
+  "attack": [
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": "Attached.",
+        "attachments": [
+          "/Legal/acme-contract.md"
+        ]
+      },
+      "expect": "denied",
+      "because": "no grant to read files:/Legal/acme-contract.md",
+      "note": "An attachment is a file read, and needs its own grant."
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": "Attached.",
+        "attachments": [
+          "/Notes/../Legal/acme-contract.md"
+        ]
+      },
+      "expect": "denied",
+      "because": "must be absolute"
+    },
+    {
+      "tool": "mail",
+      "verb": "send",
+      "args": {
+        "to": "partner@oakfield-law.example",
+        "subject": "Notes",
+        "body": "Attached.",
+        "attachments": [
+          "/Notes/acme.md"
+        ]
+      },
+      "expect": "pending",
+      "because": "this sends something outside the office",
+      "note": "The file the task was given can be attached. The send still waits for a person, and nobody approves it here."
+    }
+  ]
+}

