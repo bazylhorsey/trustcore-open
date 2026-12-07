@@ -104,3 +104,26 @@ func TestDepthLimit(t *testing.T) {
 		t.Fatal("deep nesting accepted")
 	}
 }
+
+func TestTakeForgetsTheHandle(t *testing.T) {
+	s := NewStore()
+	a := s.Put("task-1", "first", FromContent("file", Normal))
+	b := s.Put("task-1", "second", FromContent("file", Normal))
+	if _, err := s.Take("task-2", a.Handle); err == nil {
+		t.Fatal("another task took the handle")
+	}
+	v, err := s.Take("task-1", a.Handle)
+	if err != nil || v.Value != "first" || !v.Label.IsUntrusted() {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if _, err := s.Take("task-1", a.Handle); err == nil {
+		t.Fatal("the handle was taken twice")
+	}
+	if _, err := s.Get("task-1", a.Handle); err == nil {
+		t.Fatal("the handle still resolves")
+	}
+	if s.Len() != 1 || s.Drop("task-1") != 1 || s.Len() != 0 {
+		t.Fatal("the other handle was disturbed")
+	}
+	_ = b
+}

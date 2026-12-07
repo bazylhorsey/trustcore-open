@@ -48,6 +48,8 @@ jobs:
             echo "a tampered log was accepted"
             exit 1
           fi
+      - name: Broker service, end to end
+        run: sh examples/service/try.sh
       - name: Air-gapped example, checked by the verifier, then tampered with
         run: |
           go run ./examples/airgap

@@ -2,7 +2,7 @@
 
 GO ?= go
 
-.PHONY: all test race vet fmt check fuzz demo airgap attacks build cross verifier-is-independent
+.PHONY: all test race vet fmt check fuzz demo airgap service attacks build cross verifier-is-independent
 
 all: check
 
@@ -52,16 +52,23 @@ airgap:
 	$(GO) run ./cmd/trustcore-verify log airgap-out/log --key airgap-out/box.pub
 	$(GO) run ./cmd/trustcore-verify receipt airgap-out/receipt.txt --key airgap-out/box.pub --log airgap-out/log
 
+# The broker service, end to end, in a throwaway directory under /tmp.
+service:
+	sh examples/service/try.sh
+
 # Run the injection test set and print what happened.
 attacks:
 	$(GO) run ./examples/attacks
 
 build:
 	$(GO) build -o trustcore-verify ./cmd/trustcore-verify
+	$(GO) build -o trustcore-broker ./cmd/trustcore-broker
 
-# The verifier for every platform it is meant to run on, written to dist/.
+# The verifier for every platform it is meant to run on, and the service for
+# Linux and macOS, written to dist/. Each is one static file.
 cross:
 	@for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
 		echo "$$t"; GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build -trimpath -o dist/trustcore-verify-$$os-$$arch$$ext ./cmd/trustcore-verify || exit 1; \
+		[ $$os = windows ] || GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build -trimpath -o dist/trustcore-broker-$$os-$$arch ./cmd/trustcore-broker || exit 1; \
 	done

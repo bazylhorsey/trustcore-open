@@ -1,0 +1,354 @@
+# The broker service
+
+`trustcore-broker` runs the broker on one machine as a service you start and
+leave running. People open folders to an agent, approve or decline what it
+asks to send out, and end the session, all from the command line. Agent
+software reaches it through the Model Context Protocol (MCP). The activity log
+and the signing key stay on the machine's disk, and `trustcore-verify` checks
+the log from outside.
+
+It adds no rule of its own. Every call an agent makes goes through the same
+broker the library has always had.
+
+> **Status: new, and not yet in a release.** It is tested here against the
+> official MCP client library over both transports. It has not been run in
+> production, and it has not been tested with any particular agent product.
+> [What it does not protect](#what-it-does-not-protect) is part of the
+> documentation, not a footnote.
+
+## Try it in two minutes
+
+From the root of this repository, on Linux or macOS, with Go 1.27 or newer:
+
+```sh
+sh examples/service/try.sh
+```
+
+It builds the two commands, sets up a throwaway machine under `/tmp`, starts
+the service, makes the calls an agent would make, approves one export and
+declines another, checks the log from outside, then changes one word in the
+log and checks again. After the Go modules have been fetched once, it uses no
+network.
+
+## How it works
+
+```
+   person                                   agent software (AnythingLLM, ...)
+     |  grant / approve / decline / end            |  MCP tool calls
+     v                                             v
+  control.sock                                 agent.sock  or  127.0.0.1 + token
+     \_________________  trustcore-broker  __________________/
+                          |            |
+                 the broker's rules    folders and outbound queues
+                          |
+              activity log + signing key  --->  trustcore-verify
+```
+
+1. An administrator lists, in `config.json`, the folders agents can ever be
+   given and the outbound queues that exist. A queue is a directory that
+   stands for a way out: a transfer station's inbox, a mounted drive, a share
+   another system collects from.
+2. Nothing is open until a person runs `trustcore-broker grant`. A grant names
+   folders to read, folders to write, queues to export to, and a time limit.
+   It is recorded in the log under that person's name.
+3. The agent calls tools. Reads and writes inside the grant run. Everything
+   outside it is refused. An export never runs at once: the person is shown
+   the file's name, size and SHA-256 and approves or declines.
+4. `trustcore-broker end`, or the time limit, ends the grant and writes a
+   receipt. A restart of the service ends it too. A grant lives in memory on
+   purpose, so nothing approved yesterday is still open after a reboot.
+
+One grant is active at a time.
+
+## Install
+
+### On a machine with no network
+
+The service is one static binary with no runtime dependencies. Build it on a
+connected machine, for the target's processor, and carry it across with the
+verifier:
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o trustcore-broker ./cmd/trustcore-broker
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o trustcore-verify ./cmd/trustcore-verify
+sha256sum trustcore-broker trustcore-verify
+```
+
+Use `GOARCH=arm64` for an Arm machine. Check the two digests again on the
+target before installing. To build on the air-gapped side instead, run
+`go mod vendor` on the connected machine and carry the whole tree across.
+
+### Set up
+
+Give the service an account of its own. That account needs to read the
+folders, write to the writable ones and to the queues, and nothing else.
+
+```sh
+sudo useradd --system --home /var/lib/trustcore trustcore
+sudo install -d -o trustcore -g trustcore -m 0711 /var/lib/trustcore
+sudo -u trustcore trustcore-broker init --origin analysis-01.example.com/activity
+```
+
+The origin names this machine's log. It is signed into every checkpoint, so
+pick it once. `init` writes:
+
+| File | What it is |
+| --- | --- |
+| `signing.key` | The log's private key. It must never leave the machine. |
+| `box.pub` | The public key. Give it to whoever will check the log. |
+| `config.json` | The configuration, below. |
+| `mcp.token` | What an MCP client presents on the network listener, if you turn it on. |
+
+Then edit `/var/lib/trustcore/config.json`:
+
+```json
+{
+  "origin": "analysis-01.example.com/activity",
+  "folders": [
+    {"name": "runs", "path": "/data/runs", "write": false},
+    {"name": "results", "path": "/data/results", "write": true}
+  ],
+  "queues": [
+    {"name": "qa-review", "path": "/mnt/transfer/qa-review"}
+  ],
+  "people_group": "trustcore-approvers",
+  "agent_group": "anythingllm",
+  "model": "the model your agent software runs"
+}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `origin` | The log's name. Must match the key. |
+| `folders` | Directories agents can be granted. `name` is what agents and grants use; the real path is never shown to an agent or written to the log. `write: false` means nothing is ever written there, whatever a grant says. |
+| `queues` | Directories that stand for a way out of the machine. |
+| `people_group` | The group whose members may grant, approve, decline and end. Without it, only the service's own account can. |
+| `agent_group` | The group whose members may make MCP calls through `trustcore-broker mcp-stdio`. Without it, only the service's own account can. |
+| `listen` | Optional. A loopback address such as `127.0.0.1:8765` to serve MCP over HTTP. Other addresses are refused. |
+| `key_command` | Optional. A command that prints the private key, instead of `signing.key`. See [The signing key](#the-signing-key). |
+| `model` | Optional. Written on receipts as given. The service cannot check it. |
+| `egress_manifest` | Optional. Path of the machine's [egress manifest](egress-manifest.md). Its digest is written on receipts. |
+
+An unknown setting stops the service from starting.
+
+The service's account must be a member of both groups to hand the sockets to
+them. **Keep the account your agent software runs under out of
+`people_group`.** The two sockets exist so that the thing asking for an export
+can never be the thing that approves it.
+
+### Run it
+
+```sh
+sudo -u trustcore trustcore-broker serve
+```
+
+A systemd unit, as a starting point:
+
+```ini
+[Unit]
+Description=Trustcore broker
+
+[Service]
+User=trustcore
+SupplementaryGroups=trustcore-approvers anythingllm
+ExecStart=/usr/local/bin/trustcore-broker serve --dir /var/lib/trustcore
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/trustcore /data/results /mnt/transfer/qa-review
+ReadOnlyPaths=/data/runs
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Every command takes `--dir`. It defaults to the `TRUSTCORE_DIR` environment
+variable, then to `/var/lib/trustcore`.
+
+## What people do
+
+```sh
+trustcore-broker status
+
+trustcore-broker grant --read runs/2026-114 --read results --write results \
+    --export qa-review --for 60 --why "Summarise run 2026-114 for QA review"
+
+trustcore-broker pending
+trustcore-broker approve apr_885a2dcf04bcff3f
+trustcore-broker decline apr_e7ff9c04c4d78088
+
+trustcore-broker end
+```
+
+`--read` and `--write` take a folder name or a path inside one. `--export`
+takes a queue name. `--for` is in minutes, 60 by default and at most a day.
+An agent that should export a file it wrote needs to read that folder too: an
+export is also a read of the file.
+
+`pending` shows, for each waiting export, the file, its size and its SHA-256.
+The digest is taken by the service when the agent asks, is written in the
+log, and is checked again as the bytes are copied. If the file changed in
+between, nothing is exported and the agent has to ask again. A file that is
+already waiting in the queue is never overwritten.
+
+**Who is recorded.** On Linux the service records the account that connected
+to the control socket, as the kernel reports it. Nothing the caller says is
+involved. On macOS it records the name the command sends, which is the
+caller's own login name, and file permissions on the socket are the only
+check. There is no sign-in beyond the operating system's.
+
+`end` writes the receipt to `receipts/<task>.txt` in the state directory.
+
+## Connect agent software
+
+The service offers six MCP tools:
+
+| Tool | What it does |
+| --- | --- |
+| `access_status` | Says what is open to the agent, and until when. |
+| `list_files` | Lists a folder. |
+| `read_file` | Reads a text file of up to 256 KiB. |
+| `write_file` | Writes a text file of up to 1 MiB in a writable folder. |
+| `export_file` | Asks to copy a file to an outbound queue. Always waits for a person. |
+| `approval_status` | Says whether a person has answered. |
+
+There are two ways in. Both carry the same protocol.
+
+**Over stdio**, which nearly every MCP client supports. The client starts
+`trustcore-broker mcp-stdio`, which relays to the running service through
+`agent.sock`. The account the client runs under must be in `agent_group`.
+
+```json
+{
+  "mcpServers": {
+    "trustcore": {
+      "command": "/usr/local/bin/trustcore-broker",
+      "args": ["mcp-stdio", "--dir", "/var/lib/trustcore"]
+    }
+  }
+}
+```
+
+**Over HTTP**, if `listen` is set. The client must send the token in
+`mcp.token`. Requests that carry a web page's origin are refused.
+
+```json
+{
+  "mcpServers": {
+    "trustcore": {
+      "type": "streamable",
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": {"Authorization": "Bearer <contents of mcp.token>"}
+    }
+  }
+}
+```
+
+Both examples use the layout AnythingLLM documents for its
+`plugins/anythingllm_mcp_servers.json` file. Other clients use the same
+fields under slightly different names. If the agent software runs in a
+container, stdio needs the binary and the socket inside the container, and
+HTTP needs the container to reach the host's loopback address. We have tested
+against the official MCP client library over both transports, not against
+AnythingLLM itself.
+
+**Turn off the agent software's own file and network tools.** The service
+controls what goes through it. If the same agent also has a built-in web
+browser, a shell or its own file access, it can go around the broker, and
+nothing here will see it.
+
+## Check the log
+
+```sh
+trustcore-verify log /var/lib/trustcore/log --key box.pub
+trustcore-verify records /var/lib/trustcore/log --key box.pub
+trustcore-verify receipt receipts/task_08e71a8d7edd55c0.txt --key box.pub --log /var/lib/trustcore/log
+```
+
+The log can be checked while the service runs. To check it somewhere else,
+copy the `log` directory and `box.pub`. The verifier needs nothing more, and
+shares no code with the service. The log holds names, paths as agents see
+them, digests and decisions. It does not hold what a file says, and it does
+not hold real paths.
+
+## The signing key
+
+By default the key is the file `signing.key`, readable by the service's
+account only. The service refuses to start if other accounts can read it.
+
+`key_command` is the hook for keeping the key sealed instead. The command is
+run once at start and must print the key. With systemd credentials, which can
+bind a secret to the machine's TPM:
+
+```sh
+sudo systemd-creds encrypt --name=trustcore-key /var/lib/trustcore/signing.key /etc/trustcore/key.cred
+sudo shred -u /var/lib/trustcore/signing.key
+```
+
+```ini
+[Service]
+LoadCredentialEncrypted=trustcore-key:/etc/trustcore/key.cred
+```
+
+```json
+"key_command": ["sh", "-c", "cat \"$CREDENTIALS_DIRECTORY/trustcore-key\""]
+```
+
+The hook itself is tested. This particular recipe is not: we have not run it
+on TPM hardware. Either way the key is in the service's memory while it runs.
+Tying the key to a measured boot, so that a machine running other software
+cannot use it at all, is the design in [attested-boot.md](attested-boot.md)
+and is not built.
+
+## What it does not protect
+
+**One model reads and decides.** The library is built so that the part of an
+agent that reads content can be kept apart from the part that plans actions,
+with content passed between them only as sealed handles. That split is what
+stops text inside a document from steering what happens next. Off-the-shelf
+agent software does not work that way: one model reads a file and then
+chooses the next call. This service therefore returns what a file says to the
+agent, and records in the log that it runs in this mode.
+
+What still holds in this mode:
+
+- The agent can touch only what a person granted, for as long as they granted it.
+- Nothing leaves the machine without a named person seeing exactly which file,
+  with which digest, and saying yes.
+- Every call, refusal, approval and export is in a signed log that can be
+  checked without trusting the machine's software.
+
+What does not: a poisoned document can still talk the agent into reading
+other granted files, writing nonsense into a writable folder, or asking to
+export something it should not. The approval is the control for the last of
+these. Grant narrowly.
+
+**It does not secure the machine.** Disk encryption, boot integrity, physical
+access and the network are a different layer. An account with root on the
+machine can read the key from memory, write to a queue directly, or stop the
+service. The log would then show nothing, because nothing went through the
+broker.
+
+**It sees only what goes through it.** See the note above about the agent
+software's own tools.
+
+**The log proves what was signed, not what signed it.** A machine running
+other software under the same key can produce a valid log. See
+[threat-model.md](threat-model.md) and [attested-boot.md](attested-boot.md).
+
+**A person can approve the wrong thing.** The service shows the file's name,
+size and digest. It does not show what is in the file. Look before you
+approve.
+
+## Limits in this version
+
+- One grant at a time, for one agent.
+- Text files only for `read_file` and `write_file`. `export_file` copies any file.
+- Approvals from the command line only. There is no approval screen.
+- Receipts are written when a grant is ended or runs out. A grant cut short
+  by a crash or a restart ends without one. The log still shows everything it
+  did, and the verifier still accepts it.
+- No sign-in beyond the operating system's accounts and groups.
+- Linux and macOS. The verifier also runs on Windows.

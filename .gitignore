@@ -1,6 +1,7 @@
 # Built commands
 /trustcore-verify
 /trustcore-verify.exe
+/trustcore-broker
 /dist/
 
 # What the examples write

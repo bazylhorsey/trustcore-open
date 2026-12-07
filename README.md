@@ -8,6 +8,11 @@ lets someone outside the office check both.
 public cut and the interfaces will still move. "Trustcore" is a working name;
 see [TRADEMARK.md](TRADEMARK.md).
 
+**Since v0.1.0, on `main`:** the broker as a service for one machine, with
+approvals from the command line and a connection for agent software over MCP.
+It is new and not yet in a release. See
+[docs/broker-service.md](docs/broker-service.md).
+
 ## The problem
 
 An assistant that reads your mail and your files can be talked into things by
@@ -135,6 +140,13 @@ It is the shorter one to read if you want to see how a tool is written:
 go run ./examples/airgap
 ```
 
+To see the broker running as a service, with a person granting and approving
+from the command line and an agent calling it over MCP:
+
+```sh
+sh examples/service/try.sh
+```
+
 There is also a set of 30 scripted attacks, each run against the real broker:
 
 ```sh
@@ -194,7 +206,10 @@ change what the reader says. It cannot hand the planner instructions.
 | [`attest`](attest) | The design for tying all of this to a measured boot. Not implemented yet. |
 | [`injection`](injection) | The attack test set, as data, and the harness that runs it. |
 | [`simoffice`](simoffice) | A pretend office for tests and demonstrations. |
+| [`hosttools`](hosttools) | Two real tools: files in folders an administrator named, and export to an outbound queue. |
+| [`service`](service) | The broker as a long-running service: grants and approvals over a local socket, agent calls over MCP. |
 | [`cmd/trustcore-verify`](cmd/trustcore-verify) | The verifier. |
+| [`cmd/trustcore-broker`](cmd/trustcore-broker) | The service, and the command people use to talk to it. |
 
 Documentation:
 
@@ -229,10 +244,16 @@ Everything else (tokens, labels, policy, the broker) is the Go standard library.
 
 Read this before relying on anything.
 
-- **It is a library and a verifier, not a product.** There is no model, no user
-  interface and no installer here. The tools in `simoffice` are pretend.
+- **It is a library, a verifier and a small service, not a product.** There is
+  no model, no approval screen and no installer here. The tools in `simoffice`
+  are pretend. The two in `hosttools` are real and deliberately few.
+- **The service works with ordinary agent software, and that has a cost.** One
+  model both reads content and chooses the next action, so the reader and
+  planner split that the library is built around is not in force there.
+  Grants, approvals and the log still are.
+  [docs/broker-service.md](docs/broker-service.md) says exactly what holds.
 - **The broker keeps its working state in memory.** Restarting it ends every
-  task. That fails closed, and it is logged, but it is not yet a service.
+  grant. That fails closed, and it is logged.
 - **Nobody else countersigns the log yet.** Tampering is detectable by anyone
   who checks. A box rolled back to an earlier state is detectable only by
   someone who kept a newer checkpoint (`trustcore-verify log --remember`).
@@ -248,9 +269,8 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned for v0.2, roughly in order: the broker as a small local service that
-other programs call; connectors that run in their own sandbox; working state
-that survives a restart; witnesses that countersign checkpoints; office rules
+Planned, roughly in order: an approval screen for the service; connectors that
+run in their own sandbox; working state that survives a restart; witnesses that countersign checkpoints; office rules
 in a policy language; and the first hardware validation of attested boot.
 
 ## This repository and the product

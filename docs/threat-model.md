@@ -313,7 +313,8 @@ contribution this project can receive.
 | --- | --- | --- |
 | No proof of which software the box runs | The log and receipts are the box's own account | Attested boot, reproducible builds |
 | No outside countersigning | A rollback or a second history is caught only by someone who kept a checkpoint | Witnesses |
-| Broker state in memory, in the caller's process | A restart ends all tasks; the calling application is fully trusted | A separate local service with durable state |
+| Broker state in memory | A restart ends all tasks. A program that embeds the library is fully trusted; the [service](broker-service.md) narrows that to its two sockets | Durable state |
+| Ordinary agent software has no reader and planner split | Through the service, content a file carries can steer the agent inside its grant; only grants, approvals and the log hold | Agent software built around the split |
 | The caller vouches for who a person is | The broker cannot tell an impostor from the person | Stays with the application; the service boundary will narrow it |
 | No limit on approval requests | A hijacked assistant can wear a person down | Rate limits and batching |
 | Writes inside a grant run without asking | A hijacked assistant can damage what the grant covers | Undo for reversible actions; "ask first" is available now |

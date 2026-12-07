@@ -1,0 +1,452 @@
+// Copyright 2026 The Trustcore Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build unix
+
+// Package service runs a broker as a long-lived process on one machine: the
+// activity log and the signing key stay on disk, people grant, approve and
+// decline from the command line over a local socket, and agent software calls
+// tools through the Model Context Protocol (MCP).
+//
+// It adds no rule of its own. Every call goes through broker.Broker, and
+// what the broker decides is what happens.
+//
+// One grant is active at a time. A person starts it, it ends when they end
+// it or when its time runs out, and a restart of the service ends it too: a
+// grant lives in memory on purpose, so that nothing a person approved
+// yesterday is still open after a reboot.
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	trustcore "github.com/bazylhorsey/trustcore-open"
+	"github.com/bazylhorsey/trustcore-open/broker"
+	"github.com/bazylhorsey/trustcore-open/egress"
+	"github.com/bazylhorsey/trustcore-open/hosttools"
+	"github.com/bazylhorsey/trustcore-open/journal"
+	"github.com/bazylhorsey/trustcore-open/label"
+	"github.com/bazylhorsey/trustcore-open/logstore"
+	"github.com/bazylhorsey/trustcore-open/receipt"
+	"github.com/bazylhorsey/trustcore-open/token"
+)
+
+// Files in the state directory.
+const (
+	ConfigFile      = "config.json"
+	KeyFile         = "signing.key"  // the log's private key, unless the configuration names a key command
+	PublicFile      = "box.pub"      // the public key, to hand to whoever checks the log
+	TokenFile       = "mcp.token"    // what an MCP client must present on the network listener
+	SocketFile      = "control.sock" // people: grant, approve, decline, end
+	AgentSocketFile = "agent.sock"   // agent software: MCP only
+	LogDir          = "log"
+	ReceiptDir      = "receipts"
+)
+
+// Config is the service's configuration, read from config.json.
+type Config struct {
+	// Origin names this machine's log, for example "analysis-01.example.com/activity".
+	Origin string `json:"origin"`
+
+	// Folders agents can be granted access to, and outbound queues.
+	Folders []hosttools.Folder `json:"folders"`
+	Queues  []hosttools.Queue  `json:"queues"`
+
+	// Listen is the local address MCP is served on, for example
+	// "127.0.0.1:8765". Empty means no network listener: agent software
+	// then connects through "trustcore-broker mcp-stdio".
+	Listen string `json:"listen,omitempty"`
+
+	// PeopleGroup is the group whose members may grant, approve, decline and
+	// end. AgentGroup is the group whose members may make MCP calls through
+	// "trustcore-broker mcp-stdio". Each is optional; without it only the
+	// service's own account can use that socket. Keep the account the agent
+	// software runs under out of PeopleGroup.
+	PeopleGroup string `json:"people_group,omitempty"`
+	AgentGroup  string `json:"agent_group,omitempty"`
+
+	// KeyCommand, when set, is run at start and must print the log's private
+	// key. It is the hook for keeping the key sealed, for example with
+	// systemd-creds or a TPM. When empty the key is read from signing.key.
+	KeyCommand []string `json:"key_command,omitempty"`
+
+	// Model names the model the agent software runs, for receipts. The
+	// service cannot check it; it is written down as given.
+	Model string `json:"model,omitempty"`
+
+	// EgressManifest is the path of this machine's egress manifest, if it
+	// has one. Its digest is copied onto receipts.
+	EgressManifest string `json:"egress_manifest,omitempty"`
+}
+
+// LoadConfig reads and checks config.json in dir.
+func LoadConfig(dir string) (Config, error) {
+	var c Config
+	data, err := os.ReadFile(filepath.Join(dir, ConfigFile))
+	if err != nil {
+		return c, err
+	}
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return c, fmt.Errorf("%s: %w", ConfigFile, err)
+	}
+	if c.Origin == "" {
+		return c, fmt.Errorf("%s: origin is required", ConfigFile)
+	}
+	return c, nil
+}
+
+// Grant is what a person asks for when they open the machine to an agent.
+type Grant struct {
+	Request string   `json:"request"` // why, in the person's words
+	Read    []string `json:"read"`    // folders, or paths inside folders, the agent may list and read
+	Write   []string `json:"write"`   // the same, for writing
+	Export  []string `json:"export"`  // queues the agent may ask to export to
+	Minutes int      `json:"minutes"` // how long; default 60, at most a day
+}
+
+// Status describes the service for a person.
+type Status struct {
+	Origin  string    `json:"origin"`
+	Version string    `json:"version"`
+	Listen  string    `json:"listen,omitempty"`
+	Folders []string  `json:"folders"`
+	Queues  []string  `json:"queues"`
+	Active  *Active   `json:"active,omitempty"`
+	Pending []Waiting `json:"pending"`
+}
+
+// Active describes the grant in force.
+type Active struct {
+	Task    string   `json:"task"`
+	Who     string   `json:"who"`
+	Until   string   `json:"until"`
+	Allowed []string `json:"allowed"`
+}
+
+// Waiting is an action waiting for a person.
+type Waiting struct {
+	ID     string         `json:"id"`
+	Title  string         `json:"title"`
+	Fields []broker.Field `json:"fields"`
+	Why    string         `json:"why"`
+}
+
+// Ended is what ending a grant returns.
+type Ended struct {
+	Task    string `json:"task"`
+	Receipt string `json:"receipt"` // path of the receipt file
+}
+
+type active struct {
+	task, token, who string
+	until            time.Time
+	allowed          []string
+	timer            *time.Timer
+}
+
+// Service is a running broker with its log.
+type Service struct {
+	dir   string
+	cfg   Config
+	host  *hosttools.Host
+	store *logstore.Store
+	b     *broker.Broker
+
+	mu      sync.Mutex
+	cur     *active
+	settled map[string]string // approval id -> how it ended, for the agent to ask about
+}
+
+// Open starts the service on the state directory dir.
+func Open(ctx context.Context, dir string) (*Service, error) {
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		return nil, err
+	}
+	key, err := loadKey(ctx, dir, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if name, _, _ := strings.Cut(strings.TrimPrefix(key, "PRIVATE+KEY+"), "+"); name != cfg.Origin {
+		return nil, fmt.Errorf("the signing key is for the log %q, but %s says %q", name, ConfigFile, cfg.Origin)
+	}
+	release := receipt.Release{Version: trustcore.Version}
+	if cfg.Model != "" {
+		release.Model = &receipt.Model{Name: cfg.Model}
+	}
+	if cfg.EgressManifest != "" {
+		data, err := os.ReadFile(cfg.EgressManifest)
+		if err != nil {
+			return nil, err
+		}
+		m, err := egress.Parse(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cfg.EgressManifest, err)
+		}
+		release.Egress = m.Digest()
+	}
+	host, err := hosttools.Open(cfg.Folders, cfg.Queues)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ReceiptDir), 0o700); err != nil {
+		host.Close()
+		return nil, err
+	}
+	logstore.SetLibraryLogOutput(io.Discard)
+	store, err := logstore.Open(ctx, filepath.Join(dir, LogDir), key, logstore.Options{})
+	if err != nil {
+		host.Close()
+		return nil, err
+	}
+	b, err := broker.New(ctx, broker.Config{Log: store, Origin: store.Origin(), Tools: host.Tools(), Release: release})
+	if err != nil {
+		store.Close(ctx)
+		host.Close()
+		return nil, err
+	}
+	return &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, settled: map[string]string{}}, nil
+}
+
+// Close ends the active grant, writes its receipt and closes the log.
+func (s *Service) Close(ctx context.Context) error {
+	_, _ = s.End(ctx, "The service stopped")
+	err := s.store.Close(ctx)
+	s.host.Close()
+	return err
+}
+
+// scopes turns a person's request into exact scopes, checking every name
+// against what this machine has.
+func (s *Service) scopes(g Grant) ([]token.Scope, error) {
+	folders := map[string]hosttools.Folder{}
+	for _, f := range s.host.Folders() {
+		folders[f.Name] = f
+	}
+	verbs := map[string][]string{}
+	add := func(list []string, write bool) error {
+		for _, p := range list {
+			p = "/" + strings.Trim(p, "/")
+			name, _, _ := strings.Cut(p[1:], "/")
+			f, ok := folders[name]
+			if !ok {
+				return fmt.Errorf("this machine has no folder called %q", name)
+			}
+			if write && !f.Write {
+				return fmt.Errorf("the folder %q is read-only on this machine", name)
+			}
+			if write {
+				verbs[p] = append(verbs[p], "write")
+			} else {
+				verbs[p] = append(verbs[p], "list", "read")
+			}
+		}
+		return nil
+	}
+	if err := add(g.Read, false); err != nil {
+		return nil, err
+	}
+	if err := add(g.Write, true); err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(verbs))
+	for p := range verbs {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var out []token.Scope
+	for _, p := range paths {
+		out = append(out, token.NewScope("files:"+p, verbs[p], false, nil))
+	}
+	queues := map[string]bool{}
+	for _, q := range s.host.Queues() {
+		queues[q] = true
+	}
+	for _, q := range g.Export {
+		if !queues[q] {
+			return nil, fmt.Errorf("this machine has no outbound queue called %q", q)
+		}
+		out = append(out, token.NewScope("transfer:"+q, []string{"export"}, false, nil))
+	}
+	if len(out) == 0 {
+		return nil, errors.New("the grant allows nothing; name at least one folder to read")
+	}
+	return out, nil
+}
+
+// Grant opens the machine to the agent, as far as g says, in who's name.
+func (s *Service) Grant(ctx context.Context, who string, g Grant) (Active, error) {
+	if who == "" {
+		return Active{}, errors.New("a grant must come from a named person")
+	}
+	scopes, err := s.scopes(g)
+	if err != nil {
+		return Active{}, err
+	}
+	ttl := time.Duration(g.Minutes) * time.Minute
+	if ttl <= 0 {
+		ttl = broker.DefaultTTL
+	}
+	if ttl > broker.MaxTTL {
+		return Active{}, fmt.Errorf("a grant may last at most %s", broker.MaxTTL)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		return Active{}, fmt.Errorf("a grant from %s is already active; end it first", s.cur.who)
+	}
+	var allowed []string
+	for _, sc := range scopes {
+		allowed = append(allowed, sc.Describe())
+	}
+	plan := broker.Plan{Who: who, Request: g.Request, Scopes: scopes, TTL: ttl,
+		Summary: "An agent connected over MCP may: " + strings.Join(allowed, "; ")}
+	task, tok, err := s.b.StartTask(ctx, plan)
+	if err != nil {
+		return Active{}, err
+	}
+	// Say in the log what kind of agent this is, so that nobody reading it
+	// later assumes more than was in force.
+	_ = s.b.Note(ctx, task, journal.System, "", "single agent over MCP: what the agent reads is returned to it as text", nil)
+	a := &active{task: task, token: tok, who: who, until: time.Now().Add(ttl), allowed: allowed}
+	// End it ourselves a moment before the broker would, so the receipt is kept.
+	a.timer = time.AfterFunc(ttl-2*time.Second, func() {
+		_, _ = s.endTask(context.Background(), task, "The grant's time ran out")
+	})
+	s.cur = a
+	s.settled = map[string]string{} // answers from an earlier grant are of no use to this one
+	return a.describe(), nil
+}
+
+func (a *active) describe() Active {
+	return Active{Task: a.task, Who: a.who, Until: a.until.UTC().Format(time.RFC3339), Allowed: a.allowed}
+}
+
+// End ends the active grant and writes its receipt to the receipts directory.
+func (s *Service) End(ctx context.Context, reason string) (Ended, error) {
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	if cur == nil {
+		return Ended{}, errors.New("no grant is active")
+	}
+	return s.endTask(ctx, cur.task, reason)
+}
+
+func (s *Service) endTask(ctx context.Context, task, reason string) (Ended, error) {
+	s.mu.Lock()
+	if s.cur == nil || s.cur.task != task {
+		s.mu.Unlock()
+		return Ended{}, errors.New("that grant has already ended")
+	}
+	s.cur.timer.Stop()
+	s.cur = nil
+	s.mu.Unlock()
+
+	index, err := s.b.EndTask(ctx, task, reason)
+	if err != nil {
+		return Ended{}, err
+	}
+	rc, err := s.store.Receipt(ctx, index)
+	if err != nil {
+		return Ended{}, err
+	}
+	path := filepath.Join(s.dir, ReceiptDir, task+".txt")
+	if err := os.WriteFile(path, rc.Marshal(), 0o640); err != nil {
+		return Ended{}, err
+	}
+	return Ended{Task: task, Receipt: path}, nil
+}
+
+// Status reports what is configured, what is granted and what is waiting.
+func (s *Service) Status() Status {
+	st := Status{Origin: s.cfg.Origin, Version: trustcore.Version, Listen: s.cfg.Listen,
+		Queues: s.host.Queues(), Folders: []string{}, Pending: []Waiting{}}
+	for _, f := range s.host.Folders() {
+		name := f.Name
+		if !f.Write {
+			name += " (read-only)"
+		}
+		st.Folders = append(st.Folders, name)
+	}
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	if cur != nil {
+		a := cur.describe()
+		st.Active = &a
+		for _, p := range s.b.Pending(cur.task) {
+			st.Pending = append(st.Pending, Waiting{ID: p.ID, Title: p.Preview.Title, Fields: p.Preview.Fields, Why: p.Reason})
+		}
+	}
+	return st
+}
+
+// Approve records who's yes and runs the action. Decline records their no.
+func (s *Service) Approve(ctx context.Context, id, who string) broker.Outcome {
+	o := s.b.Approve(ctx, id, who)
+	s.settle(id, o, "approved by "+who)
+	return o
+}
+
+func (s *Service) Decline(ctx context.Context, id, who string) broker.Outcome {
+	o := s.b.Decline(ctx, id, who)
+	s.settle(id, o, "declined by "+who)
+	return o
+}
+
+func (s *Service) settle(id string, o broker.Outcome, how string) {
+	if o.Status == broker.Denied && strings.Contains(o.Reason, "no pending approval") {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch o.Status {
+	case broker.Executed:
+		s.settled[id] = how + "; it ran"
+	case broker.Declined:
+		s.settled[id] = how + "; nothing happened"
+	default:
+		s.settled[id] = how + "; it did not run: " + o.Reason
+	}
+}
+
+// call makes one tool call for the agent under the active grant, and turns
+// handles in the result back into the content behind them.
+//
+// That last step is the difference between this service and a system built
+// around the broker's reader and planner split. Here one model both reads
+// content and decides what to do next. See docs/broker-service.md.
+func (s *Service) call(ctx context.Context, tool, verb string, args map[string]any) (broker.Outcome, map[string]any) {
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	if cur == nil {
+		return broker.Outcome{Status: broker.Denied,
+			Reason: "no person has opened this machine to an agent; someone must run \"trustcore-broker grant\" first"}, nil
+	}
+	o := s.b.Call(ctx, cur.token, journal.Planner, tool, verb, args)
+	content := map[string]any{}
+	if handles, ok := o.Output["handles"].(map[string]any); ok {
+		for name, h := range handles {
+			if ref, ok := label.AsRef(h); ok {
+				if v, err := s.b.Handles().Take(cur.task, ref.Handle); err == nil {
+					content[name] = v.Value
+				}
+			}
+		}
+	}
+	return o, content
+}

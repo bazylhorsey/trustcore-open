@@ -10,6 +10,33 @@ out under its own heading.
 
 ## Unreleased
 
+### The broker as a service
+
+- `cmd/trustcore-broker`: runs the broker on one machine as a service, and is
+  the command people use to talk to it: `init`, `serve`, `status`, `grant`,
+  `pending`, `approve`, `decline`, `end`. The log and the signing key stay on
+  disk. A grant lives in memory and ends with the service.
+- `service`: the service as a package. People act through one local socket and
+  agent software through another, so the account that asks for an export
+  never needs access to the one that approves it. On Linux the person
+  recorded is the account the kernel reports.
+- MCP: six tools (`access_status`, `list_files`, `read_file`, `write_file`,
+  `export_file`, `approval_status`) over stdio (`trustcore-broker mcp-stdio`)
+  or HTTP on a loopback address behind a token. Tested against the official
+  MCP client library; not against any particular agent product.
+- `hosttools`: two real tools. `files` reads and writes inside folders an
+  administrator named, and cannot leave them by `..`, an absolute path or a
+  symbolic link. `transfer` copies a file to an outbound queue only after a
+  person approves, and only if its SHA-256 still matches what they were shown.
+- `key_command`: a hook to take the signing key from a program, for example
+  one that unseals it, instead of from a file.
+- With ordinary agent software one model both reads and decides, so the
+  reader and planner split is not in force through the service. The service
+  says so in the log at the start of each grant.
+  [docs/broker-service.md](docs/broker-service.md) lists what still holds.
+- `label`: `Store.Take` returns a value and forgets its handle. Nothing else
+  in the library's existing packages changed, and no rule or format did.
+
 - `examples/airgap`: a second example. An agent on a pretend air-gapped
   analysis machine asks to export a results file, a person approves or
   declines, and the log, the receipt and the exported file are checked from

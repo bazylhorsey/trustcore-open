@@ -137,6 +137,27 @@ func (s *Store) Drop(owner string) int {
 	return len(ids)
 }
 
+// Take returns the value behind a handle, like Get, and forgets the handle.
+// It is for a caller that hands content straight on and has no further use
+// for the reference, so that a long task does not hold everything it read.
+func (s *Store) Take(owner, id string) (Labeled, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[id]
+	if !ok || item.owner != owner {
+		return Labeled{}, fmt.Errorf("unknown handle %s", id)
+	}
+	delete(s.items, id)
+	ids := s.byOwner[owner]
+	for i, x := range ids {
+		if x == id {
+			s.byOwner[owner] = append(ids[:i], ids[i+1:]...)
+			break
+		}
+	}
+	return item.Labeled, nil
+}
+
 // Len reports how many handles are held.
 func (s *Store) Len() int {
 	s.mu.Lock()
