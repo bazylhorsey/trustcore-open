@@ -48,6 +48,16 @@ jobs:
             echo "a tampered log was accepted"
             exit 1
           fi
+      - name: Air-gapped example, checked by the verifier, then tampered with
+        run: |
+          go run ./examples/airgap
+          go run ./cmd/trustcore-verify log airgap-out/log --key airgap-out/box.pub
+          go run ./cmd/trustcore-verify receipt airgap-out/receipt.txt --key airgap-out/box.pub --log airgap-out/log
+          go run ./examples/airgap tamper
+          if go run ./cmd/trustcore-verify log airgap-out/log --key airgap-out/box.pub; then
+            echo "a tampered log was accepted"
+            exit 1
+          fi
 
   verifier-everywhere:
     name: verifier (${{ matrix.os }})

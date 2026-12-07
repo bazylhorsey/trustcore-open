@@ -126,6 +126,15 @@ This log cannot be trusted as it stands.
 FAILED
 ```
 
+A second example puts the same library on a pretend air-gapped analysis
+machine, where an agent wants to export a results file and a person decides.
+It is the shorter one to read if you want to see how a tool is written:
+[examples/airgap](examples/airgap).
+
+```sh
+go run ./examples/airgap
+```
+
 There is also a set of 30 scripted attacks, each run against the real broker:
 
 ```sh

@@ -1,0 +1,6 @@
+{
+  "type": "egress-manifest/v1",
+  "issued": "2026-12-07",
+  "mode": "air-gapped",
+  "destinations": []
+}

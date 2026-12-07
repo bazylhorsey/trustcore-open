@@ -8,6 +8,13 @@ tag. Version numbers follow [semantic versioning](https://semver.org/). Before
 A change to a format, or to what the rules allow or refuse, is always called
 out under its own heading.
 
+## Unreleased
+
+- `examples/airgap`: a second example. An agent on a pretend air-gapped
+  analysis machine asks to export a results file, a person approves or
+  declines, and the log, the receipt and the exported file are checked from
+  outside. No change to the library or to any format.
+
 ## 0.1.0
 
 The first release. A library and a command-line verifier.

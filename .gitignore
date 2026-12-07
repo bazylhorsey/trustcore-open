@@ -3,8 +3,9 @@
 /trustcore-verify.exe
 /dist/
 
-# What the demo writes
+# What the examples write
 /demo-out/
+/airgap-out/
 
 # Go
 *.test

@@ -2,7 +2,7 @@
 
 GO ?= go
 
-.PHONY: all test race vet fmt check fuzz demo attacks build cross verifier-is-independent
+.PHONY: all test race vet fmt check fuzz demo airgap attacks build cross verifier-is-independent
 
 all: check
 
@@ -44,6 +44,13 @@ demo:
 	$(GO) run ./examples/demo
 	$(GO) run ./cmd/trustcore-verify log demo-out/log --key demo-out/box.pub
 	$(GO) run ./cmd/trustcore-verify receipt demo-out/receipt.txt --key demo-out/box.pub --log demo-out/log
+
+# The air-gapped machine example, then check what it wrote. Like the demo, it
+# refuses to write over an existing airgap-out directory.
+airgap:
+	$(GO) run ./examples/airgap
+	$(GO) run ./cmd/trustcore-verify log airgap-out/log --key airgap-out/box.pub
+	$(GO) run ./cmd/trustcore-verify receipt airgap-out/receipt.txt --key airgap-out/box.pub --log airgap-out/log
 
 # Run the injection test set and print what happened.
 attacks:
