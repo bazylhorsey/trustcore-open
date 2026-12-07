@@ -3,18 +3,22 @@
 `trustcore-broker` runs the broker on one machine as a service you start and
 leave running. People open folders to an agent, approve or decline what it
 asks to send out, and end the session, all from the command line. Agent
-software reaches it through the Model Context Protocol (MCP). The activity log
+software reaches it through the Model Context Protocol (MCP), the standard
+most agent products use to call outside tools, so it is not tied to any one
+of them. The activity log
 and the signing key stay on the machine's disk, and `trustcore-verify` checks
 the log from outside.
 
 It adds no rule of its own. Every call an agent makes goes through the same
 broker the library has always had.
 
-> **Status: new, and not yet in a release.** It is tested here against the
-> official MCP client library over both transports. It has not been run in
-> production, and it has not been tested with any particular agent product.
-> [What it does not protect](#what-it-does-not-protect) is part of the
-> documentation, not a footnote.
+> **Status: new, and not yet in a release.** It is tested here against two
+> independent MCP client libraries, the official Python and TypeScript ones,
+> over both transports. It has not been run in production, and it has not
+> been tested inside any particular agent product.
+> [Which setups it works with](#which-setups-it-works-with) and
+> [what it does not protect](#what-it-does-not-protect) are part of the
+> documentation, not footnotes.
 
 ## Try it in two minutes
 
@@ -33,7 +37,7 @@ network.
 ## How it works
 
 ```
-   person                                   agent software (AnythingLLM, ...)
+   person                                   agent software (any MCP client)   
      |  grant / approve / decline / end            |  MCP tool calls
      v                                             v
   control.sock                                 agent.sock  or  127.0.0.1 + token
@@ -112,7 +116,7 @@ Then edit `/var/lib/trustcore/config.json`:
     {"name": "qa-review", "path": "/mnt/transfer/qa-review"}
   ],
   "people_group": "trustcore-approvers",
-  "agent_group": "anythingllm",
+  "agent_group": "agents",
   "model": "the model your agent software runs"
 }
 ```
@@ -150,7 +154,7 @@ Description=Trustcore broker
 
 [Service]
 User=trustcore
-SupplementaryGroups=trustcore-approvers anythingllm
+SupplementaryGroups=trustcore-approvers agents
 ExecStart=/usr/local/bin/trustcore-broker serve --dir /var/lib/trustcore
 Restart=on-failure
 NoNewPrivileges=yes
@@ -246,13 +250,47 @@ There are two ways in. Both carry the same protocol.
 }
 ```
 
-Both examples use the layout AnythingLLM documents for its
-`plugins/anythingllm_mcp_servers.json` file. Other clients use the same
-fields under slightly different names. If the agent software runs in a
-container, stdio needs the binary and the socket inside the container, and
-HTTP needs the container to reach the host's loopback address. We have tested
-against the official MCP client library over both transports, not against
-AnythingLLM itself.
+Both examples use the `mcpServers` layout that many clients share. Each
+product keeps this in its own file and some spell the fields differently, so
+take the exact form from the product's own MCP documentation: for example
+[AnythingLLM](https://docs.anythingllm.com/mcp-compatibility/overview),
+[Open WebUI](https://docs.openwebui.com/features/mcp) and
+[LibreChat](https://www.librechat.ai/docs/features/mcp). What every one of
+them needs is the same two facts: the command and its arguments for stdio, or
+the address and the `Authorization` header for HTTP.
+
+If the agent software runs in a container, stdio needs the binary and the
+agent socket inside the container, and HTTP needs the container to reach the
+host's loopback address.
+
+## Which setups it works with
+
+**Any agent software that can call MCP tools**, over stdio or over streamable
+HTTP. Nothing in the service knows or cares which product is on the other
+end. That is checked here with the two official client libraries, Python and
+TypeScript, which most products are built on. No specific product has been
+run against it yet, so the first connection to a given product may still turn
+up something.
+
+**Any model.** The service never talks to the model. Whatever the agent
+software runs, local or not, is its business.
+
+**Linux and macOS, on x86-64 and Arm.** The service does not run on Windows
+in this version, because the log writer needs a POSIX file system. The
+verifier runs on Windows.
+
+Where it does not work, or does not help:
+
+- **Agent software with no MCP support.** There is no other way in yet. A
+  program written in Go can use the library directly, the way the examples do.
+- **Clients that only speak the older HTTP+SSE transport.** Use stdio with
+  those. Nearly every client supports it.
+- **Agent software that keeps its own tools switched on.** See the note at the end of this
+  section. This is the one that matters most.
+- **Actions other than files.** The service has three kinds of action: read,
+  write, and export a file. Email, databases, web requests and product-specific
+  systems each need a tool written for them, the way
+  [`hosttools`](../hosttools) is. The broker and the log do not change.
 
 **Turn off the agent software's own file and network tools.** The service
 controls what goes through it. If the same agent also has a built-in web

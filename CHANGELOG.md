@@ -22,8 +22,9 @@ out under its own heading.
   recorded is the account the kernel reports.
 - MCP: six tools (`access_status`, `list_files`, `read_file`, `write_file`,
   `export_file`, `approval_status`) over stdio (`trustcore-broker mcp-stdio`)
-  or HTTP on a loopback address behind a token. Tested against the official
-  MCP client library; not against any particular agent product.
+  or HTTP on a loopback address behind a token. It works with any agent
+  software that can call MCP tools. Tested against the official Python and
+  TypeScript client libraries; not yet inside any particular agent product.
 - `hosttools`: two real tools. `files` reads and writes inside folders an
   administrator named, and cannot leave them by `..`, an absolute path or a
   symbolic link. `transfer` copies a file to an outbound queue only after a
