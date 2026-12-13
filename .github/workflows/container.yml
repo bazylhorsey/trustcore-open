@@ -1,0 +1,85 @@
+name: container
+
+# Builds the container image on every change, and publishes it to the GitHub
+# Container Registry when a release is tagged:
+#
+#   ghcr.io/bazylhorsey/trustcore-open:<version>   and   :latest
+#
+# A pull request or a push to main only builds the image and runs it. Nothing
+# is published without a tag, or without someone starting this workflow by hand.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Publish the current commit under this tag (for example "edge")
+        required: true
+        default: edge
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/bazylhorsey/trustcore-open
+
+jobs:
+  build:
+    name: build and try
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t trustcore-open:ci .
+      - name: Play a whole session inside the image, with no network
+        run: docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL trustcore-open:ci
+      - name: The two commands answer
+        run: |
+          docker run --rm trustcore-open:ci help
+          docker run --rm -v "$PWD/egress/testdata:/data:ro" trustcore-open:ci verify egress /data/office.json
+
+  publish:
+    name: publish
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide the tags
+        id: tags
+        env:
+          EVENT: ${{ github.event_name }}
+          GIVEN: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            case "$GIVEN" in ""|*[!A-Za-z0-9._-]*) echo "not a usable tag: $GIVEN"; exit 1;; esac
+            version="$GIVEN"
+            tags="$IMAGE:$version"
+          else
+            version="${GITHUB_REF_NAME#v}"
+            tags="$IMAGE:$version,$IMAGE:latest"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.tags.outputs.version }}
+            REVISION=${{ github.sha }}

@@ -1,0 +1,9 @@
+.git
+.github
+dist
+demo-out
+airgap-out
+trustcore-verify
+trustcore-broker
+*.test
+*.out

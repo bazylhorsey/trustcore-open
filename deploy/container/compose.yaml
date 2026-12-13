@@ -1,0 +1,36 @@
+# Trustcore Open as a container, for one machine.
+#
+# Read docs/container.md first. In short:
+#
+#   docker compose run --rm trustcore init --origin your-machine.example.com/activity
+#   docker compose run --rm -T trustcore sh -c 'cat > /var/lib/trustcore/config.json' < config.example.json
+#   docker compose up -d
+#   docker compose exec trustcore trustcore-broker status
+#
+# The service needs no network at all, so it is given none. Agent software
+# reaches it by starting "docker exec -i trustcore trustcore-broker mcp-stdio".
+
+services:
+  trustcore:
+    image: ghcr.io/bazylhorsey/trustcore-open:latest
+    container_name: trustcore
+    command: serve
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    volumes:
+      # The log, the signing key and the receipts. Back this volume up, and
+      # keep it away from anything that should not hold the key.
+      - trustcore-state:/var/lib/trustcore
+      # Folders agents can be granted, and the way out. The account in the
+      # container has the user and group number 10001: make these readable,
+      # and where needed writable, by that number.
+      - ./data/runs:/data/runs:ro
+      - ./data/results:/data/results
+      - ./outbound/qa-review:/outbound/qa-review
+
+volumes:
+  trustcore-state:

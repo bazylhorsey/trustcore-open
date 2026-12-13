@@ -10,6 +10,20 @@ out under its own heading.
 
 ## Unreleased
 
+### Container image
+
+- A `Dockerfile` for one image holding `trustcore-broker`, `trustcore-verify`
+  and the scripted session, on a small Alpine base, running as user 10001.
+  `docker run --rm IMAGE` plays the session with no network.
+- `deploy/container`: a Compose file that runs the service with no network, a
+  read-only file system and no capabilities, and an example configuration.
+- A workflow that builds and tries the image on every change, and publishes
+  it to `ghcr.io/bazylhorsey/trustcore-open` for `linux/amd64` and
+  `linux/arm64` when a release is tagged.
+- In a container every approval is recorded under the container's one
+  account. [docs/container.md](docs/container.md) says when that is
+  acceptable and when to install on the host instead.
+
 ### The broker as a service
 
 - `cmd/trustcore-broker`: runs the broker on one machine as a service, and is

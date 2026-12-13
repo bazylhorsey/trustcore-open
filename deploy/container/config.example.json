@@ -1,0 +1,10 @@
+{
+  "origin": "your-machine.example.com/activity",
+  "folders": [
+    {"name": "runs", "path": "/data/runs", "write": false},
+    {"name": "results", "path": "/data/results", "write": true}
+  ],
+  "queues": [
+    {"name": "qa-review", "path": "/outbound/qa-review"}
+  ]
+}

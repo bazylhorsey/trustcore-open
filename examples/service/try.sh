@@ -26,10 +26,16 @@ trap cleanup EXIT
 say() { printf '\n== %s\n' "$*"; }
 run() { printf '$ %s\n' "$*"; "$@"; }
 
-say "Build the two commands"
-go build -o "$bin/trustcore-broker" ./cmd/trustcore-broker
-go build -o "$bin/trustcore-verify" ./cmd/trustcore-verify
-PATH="$bin:$PATH"
+if [ -n "${TRUSTCORE_PREBUILT:-}" ]; then
+  # The two commands are already installed, as they are in the container image.
+  command -v trustcore-broker >/dev/null && command -v trustcore-verify >/dev/null || {
+    echo "TRUSTCORE_PREBUILT is set, but trustcore-broker and trustcore-verify are not on the PATH"; exit 1; }
+else
+  say "Build the two commands"
+  go build -o "$bin/trustcore-broker" ./cmd/trustcore-broker
+  go build -o "$bin/trustcore-verify" ./cmd/trustcore-verify
+  PATH="$bin:$PATH"
+fi
 
 say "A small machine: a run folder, a compounds folder, a results folder, one outbound queue"
 mkdir -p "$data/runs/2026-114" "$data/compounds" "$data/results" "$data/outbound/qa-review"
@@ -117,4 +123,8 @@ if trustcore-verify log "$TRUSTCORE_DIR/log" --key "$TRUSTCORE_DIR/box.pub"; the
   echo "a tampered log was accepted"; exit 1
 fi
 
-say "Done. Everything is in $work if you want to look; delete it when you are finished."
+if [ -n "${TRUSTCORE_PREBUILT:-}" ]; then
+  say "Done."
+else
+  say "Done. Everything is in $work if you want to look; delete it when you are finished."
+fi
