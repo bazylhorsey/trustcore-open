@@ -4,14 +4,11 @@ The trust layer for an AI assistant that works inside an office: the part that
 decides what the assistant may do, keeps a record nobody can quietly change, and
 lets someone outside the office check both.
 
-**Status: v0.1.0.** A library and a command-line verifier. It is the first
-public cut and the interfaces will still move. "Trustcore" is a working name;
-see [TRADEMARK.md](TRADEMARK.md).
-
-**Since v0.1.0, on `main`:** the broker as a service for one machine, with
-approvals from the command line and a connection for agent software over MCP.
-It is new and not yet in a release. See
-[docs/broker-service.md](docs/broker-service.md).
+**Status: v0.2.0.** A library, a command-line verifier, and the broker as a
+service for one machine, with approvals from the command line and a connection
+for agent software over MCP. The service is new in this release; see
+[docs/broker-service.md](docs/broker-service.md). The interfaces will still
+move. "Trustcore" is a working name; see [TRADEMARK.md](TRADEMARK.md).
 
 ## The problem
 
@@ -60,18 +57,16 @@ spells out what follows from it and, just as carefully, what does not.
 
 ## Try it with Docker
 
-No Go needed. Build the image and play a whole session inside it: a person
+No Go needed. One command plays a whole session inside a container: a person
 opens folders to an agent, the agent is refused what it was not granted, an
 export waits for approval, and the log is verified and then tampered with.
 
 ```sh
-docker build -t ghcr.io/bazylhorsey/trustcore-open https://github.com/bazylhorsey/trustcore-open.git
 docker run --rm ghcr.io/bazylhorsey/trustcore-open
 ```
 
-From the first tagged release that includes it, the image is published and
-the second line is enough. [docs/container.md](docs/container.md) covers
-running the service this way, checking a log with the image, and what is
+[docs/container.md](docs/container.md) covers running the service this way,
+checking a log with the image, building the image yourself, and what is
 different in a container.
 
 ## See it work

@@ -8,7 +8,10 @@ tag. Version numbers follow [semantic versioning](https://semver.org/). Before
 A change to a format, or to what the rules allow or refuse, is always called
 out under its own heading.
 
-## Unreleased
+## 0.2.0
+
+The broker as a service, a container image and a second example. No rule or
+format changed, and a log written by 0.1.0 verifies as before.
 
 ### Container image
 

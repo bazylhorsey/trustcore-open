@@ -8,11 +8,11 @@ two static binaries on a small Alpine base, running as an account of its own.
 ghcr.io/bazylhorsey/trustcore-open
 ```
 
-An image is published when a release is tagged. Until the first tagged
-release that includes it, build it yourself:
+An image is published for each release from 0.2.0 on, as `:<version>` and
+`:latest`, for `linux/amd64` and `linux/arm64`. To build it yourself instead:
 
 ```sh
-docker build -t ghcr.io/bazylhorsey/trustcore-open https://github.com/bazylhorsey/trustcore-open.git
+docker build -t ghcr.io/bazylhorsey/trustcore-open https://github.com/bazylhorsey/trustcore-open.git#v0.2.0
 ```
 
 ## Try it

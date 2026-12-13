@@ -12,7 +12,7 @@ the log from outside.
 It adds no rule of its own. Every call an agent makes goes through the same
 broker the library has always had.
 
-> **Status: new, and not yet in a release.** It is tested here against two
+> **Status: new in 0.2.0.** It is tested here against two
 > independent MCP client libraries, the official Python and TypeScript ones,
 > over both transports. It has not been run in production, and it has not
 > been tested inside any particular agent product.
