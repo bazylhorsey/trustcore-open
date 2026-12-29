@@ -310,7 +310,7 @@ trustcore-verify receipt receipts/task_08e71a8d7edd55c0.txt --key box.pub --log 
 
 The log can be checked while the service runs. To check it somewhere else,
 copy the `log` directory and `box.pub`. The verifier needs nothing more, and
-shares no code with the service. The log holds names, paths as agents see
+contains neither the service nor the log writer. The log holds names, paths as agents see
 them, digests and decisions. It does not hold what a file says, and it does
 not hold real paths.
 

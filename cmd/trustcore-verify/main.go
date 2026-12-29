@@ -5,8 +5,10 @@
 // the box's public key. It reads an activity log, a receipt or an egress
 // manifest and says, in plain words, whether it holds up.
 //
-// It shares no code with the software that writes the log, needs no network
-// and no access to the box, and builds for Linux, macOS and Windows.
+// It contains neither the log writer nor the broker, and reads the log with a
+// different library than the one that writes it. What it does share with the
+// broker is this repository's record formats and its fixed rules. It needs no
+// network and no access to the box, and builds for Linux, macOS and Windows.
 //
 // Exit status: 0 if everything checked out, 1 if something did not, 2 if the
 // command could not run at all (a missing file, a bad option).

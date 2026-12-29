@@ -54,8 +54,9 @@ made of also build and are tested on Windows.
 Two things are easy to trip over:
 
 - The verifier must not link the log writer or the broker. The verifier is
-  worth something because it shares no code with what it checks. `make check`
-  fails if it ever does.
+  worth something because it does not contain what it checks. `make check`
+  fails if it ever does. What they share is the record formats and the fixed
+  rules, and that list should not grow.
 - `logstore` is the only package that imports Tessera. Keep it that way.
 
 ## How we write

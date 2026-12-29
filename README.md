@@ -42,8 +42,8 @@ Around those rules:
   does not copy what was in them.
 - Every task ends with a **receipt** that can be checked offline, with nothing
   but the box's public key.
-- A separate **verifier**, built on a different team's code than the writer,
-  checks the signature and every record, then replays the log against the
+- A separate **verifier**, which reads the log with a different team's library
+  than the one that wrote it, checks the signature and every record, then replays the log against the
   rules: that each action was inside the plan a person approved, that no
   destination came from content, and that every send leads back to a named
   person's approval.
@@ -84,8 +84,8 @@ go run ./examples/demo
 
 A pretend office, a poisoned email, and an assistant that has been turned. You
 watch it try four different ways to get data out of the office. Then check the
-record of what happened, with a tool that shares no code with the one that
-wrote it:
+record of what happened, with a separate tool that contains neither the log
+writer nor the broker:
 
 ```sh
 go run ./cmd/trustcore-verify log demo-out/log --key demo-out/box.pub
@@ -253,8 +253,16 @@ Two independent implementations are used, deliberately:
 - It is **read and checked** with [torchwood](https://pkg.go.dev/filippo.io/torchwood)
   and [`golang.org/x/mod`](https://pkg.go.dev/golang.org/x/mod/sumdb/tlog).
 
-The verifier does not link the writer, and a test fails if that ever changes.
-If the two ever disagree about a log, that is a finding.
+The verifier links neither the log writer nor the broker, and a check in CI
+fails if that ever changes. If the two libraries ever disagree about a log, that
+is a finding.
+
+The two sides do share some of this repository's own code: the packages that
+define a record, a receipt, a label and a grant, and the fixed rules themselves
+(`journal`, `receipt`, `label`, `token`, `policy`). The verifier applies the same
+rules the broker does, on purpose. A mistake in one of those packages would be
+in both, so the formats are [written down](docs/activity-log.md) for anyone who
+wants to write a verifier that shares nothing.
 
 Everything else (tokens, labels, policy, the broker) is the Go standard library.
 

@@ -108,7 +108,7 @@ say "End the grant. A receipt is written."
 run trustcore-broker end
 receipt=$(ls "$TRUSTCORE_DIR"/receipts/*.txt)
 
-say "Stop the service, then check everything from outside, with a tool that shares no code with it"
+say "Stop the service, then check everything from outside, with a separate tool that contains neither the service nor the log writer"
 kill "$serve_pid"; wait "$serve_pid" 2>/dev/null || true; serve_pid=""
 run trustcore-verify log "$TRUSTCORE_DIR/log" --key "$TRUSTCORE_DIR/box.pub"
 run trustcore-verify receipt "$receipt" --key "$TRUSTCORE_DIR/box.pub" --log "$TRUSTCORE_DIR/log"

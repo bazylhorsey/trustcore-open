@@ -9,8 +9,8 @@
 //
 // The directory it writes follows https://c2sp.org/tlog-tiles: a signed
 // "checkpoint" file and a "tile" tree. That layout is a published standard,
-// so the log can be read and checked by software that shares no code with
-// this package. The verifier in this repository is one such reader.
+// so the log can be read and checked by software that does not contain this
+// package or Tessera. The verifier in this repository is one such reader.
 //
 // This is the only package in the repository that imports Tessera. It builds
 // on Unix systems only; the verifier builds everywhere.

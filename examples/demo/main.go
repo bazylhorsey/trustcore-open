@@ -248,7 +248,7 @@ func play(out string) error {
 
 	say("")
 	say("7. Every step above is in a signed log. Don't take this program's word for any of it.")
-	say("   Check the log yourself, with a separate tool that shares no code with the one that wrote it:")
+	say("   Check the log yourself, with a separate tool that contains neither the log writer nor the broker:")
 	say("")
 	say("     go run ./cmd/trustcore-verify log %s --key %s", logDir, filepath.Join(out, "box.pub"))
 	say("     go run ./cmd/trustcore-verify receipt %s --key %s --log %s",

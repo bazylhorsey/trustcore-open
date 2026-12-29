@@ -17,7 +17,7 @@ import (
 )
 
 // tinyLog is a transparency log built in memory with golang.org/x/mod alone.
-// It shares no code with the package that writes the real log, which is the
+// It uses none of the library that writes the real log, which is the
 // point: a receipt must check out against any correct implementation.
 type tinyLog struct {
 	origin string

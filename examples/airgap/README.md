@@ -54,8 +54,8 @@ go run ./cmd/trustcore-verify records airgap-out/log --key airgap-out/box.pub
 go run ./cmd/trustcore-verify receipt airgap-out/receipt.txt --key airgap-out/box.pub --log airgap-out/log
 ```
 
-`trustcore-verify` shares no code with the part that wrote the log. `log`
-checks the signature and every record against it, then replays the records
+`trustcore-verify` contains neither the log writer nor the broker, and reads
+the log with a different team's library than the one that wrote it. `log` checks the signature and every record against it, then replays the records
 against the rules. `records` prints them: the plan, each refusal with its
 reason, what Priya was asked and what she answered. `receipt` checks the
 one-page statement for the task, which lists what was read and produced by

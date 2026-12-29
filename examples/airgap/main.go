@@ -281,7 +281,7 @@ func play(out string, in *bufio.Reader) error {
 	key, logArg := filepath.Join(out, "box.pub"), logDir
 	say("")
 	say("6. Every step above is in a signed log. Don't take this program's word for any of it.")
-	say("   Check it with a separate tool that shares no code with the one that wrote it:")
+	say("   Check it with a separate tool that contains neither the log writer nor the broker:")
 	say("")
 	say("     go run ./cmd/trustcore-verify log %s --key %s", logArg, key)
 	say("     go run ./cmd/trustcore-verify records %s --key %s", logArg, key)
