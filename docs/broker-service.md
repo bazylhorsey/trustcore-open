@@ -14,8 +14,8 @@ broker the library has always had.
 
 > **Status: new in 0.2.0.** It is tested here against two
 > independent MCP client libraries, the official Python and TypeScript ones,
-> over both transports. It has not been run in production, and it has not
-> been tested inside any particular agent product.
+> over both transports, and inside two products that people use with Ollama:
+> [Open WebUI and ollmcp](ollama.md). It has not been run in production.
 > [Which setups it works with](#which-setups-it-works-with) and
 > [what it does not protect](#what-it-does-not-protect) are part of the
 > documentation, not footnotes.
@@ -261,16 +261,19 @@ the address and the `Authorization` header for HTTP.
 
 If the agent software runs in a container, stdio needs the binary and the
 agent socket inside the container, and HTTP needs the container to reach the
-host's loopback address.
+service's loopback address. The way to do that is to run the service in a
+container that shares the agent software's network, as
+[ollama.md](ollama.md) does.
 
 ## Which setups it works with
 
 **Any agent software that can call MCP tools**, over stdio or over streamable
 HTTP. Nothing in the service knows or cares which product is on the other
 end. That is checked here with the two official client libraries, Python and
-TypeScript, which most products are built on. No specific product has been
-run against it yet, so the first connection to a given product may still turn
-up something.
+TypeScript, which most products are built on. Two products have been run
+against it with a real model: Open WebUI and ollmcp, both in front of Ollama.
+[ollama.md](ollama.md) has the steps. The first connection to another product
+may still turn up something.
 
 **Any model.** The service never talks to the model. Whatever the agent
 software runs, local or not, is its business.

@@ -40,6 +40,17 @@ jobs:
         run: |
           docker run --rm trustcore-open:ci help
           docker run --rm -v "$PWD/egress/testdata:/data:ro" trustcore-open:ci verify egress /data/office.json
+      - name: The Ollama setup script starts it, and an agent can read a handout
+        env:
+          TRUSTCORE_IMAGE: trustcore-open:ci
+        run: |
+          sh deploy/ollama/setup.sh --none
+          sh deploy/ollama/setup.sh --none
+          docker exec trustcore trustcore-broker grant --read handouts --why "CI"
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/handouts/lab-report-guide.txt"}}}' |
+            docker exec -i trustcore trustcore-broker mcp-stdio | grep "Lab report guide"
+          docker exec trustcore trustcore-broker end
+          docker exec trustcore trustcore-verify log /var/lib/trustcore/log --key /var/lib/trustcore/box.pub
 
   publish:
     name: publish

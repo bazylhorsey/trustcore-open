@@ -7,6 +7,8 @@
 # What the examples write
 /demo-out/
 /airgap-out/
+/deploy/ollama/drafts/
+/deploy/ollama/for-students/
 
 # Go
 *.test

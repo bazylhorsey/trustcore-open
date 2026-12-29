@@ -1,0 +1,6 @@
+Lab report guide
+
+1. State the purpose in one sentence before you describe the method.
+2. Write the method in the past tense. Say what you did, not what one should do.
+3. Report results before you interpret them.
+4. Hand in the report by Friday at 5 p.m. Late reports lose ten points a day.

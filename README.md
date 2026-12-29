@@ -69,6 +69,10 @@ docker run --rm ghcr.io/bazylhorsey/trustcore-open
 checking a log with the image, building the image yourself, and what is
 different in a container.
 
+Already running a model with Ollama? [docs/ollama.md](docs/ollama.md) puts
+Trustcore beside it, with Open WebUI or a terminal client, without changing
+what you have.
+
 ## See it work
 
 You need [Go](https://go.dev/dl/) 1.27 or newer. The demo writes a log, which
@@ -226,6 +230,7 @@ Documentation:
 
 - [Threat model](docs/threat-model.md): what is protected, against whom, and what is not.
 - [The broker service](docs/broker-service.md): install it, connect agent software, and what it does not protect.
+- [With Ollama and Open WebUI](docs/ollama.md): add it to a setup you already have.
 - [The container image](docs/container.md): try it, check a log, or run the service with Docker.
 - [Architecture](docs/architecture.md): how a call moves through the broker, and how to write a tool.
 - [The activity log](docs/activity-log.md): the record format, and what the verifier checks.

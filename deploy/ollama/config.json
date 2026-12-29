@@ -1,0 +1,11 @@
+{
+  "origin": "ORIGIN",
+  "folders": [
+    {"name": "handouts", "path": "/data/handouts", "write": false},
+    {"name": "drafts", "path": "/data/drafts", "write": true}
+  ],
+  "queues": [
+    {"name": "for-students", "path": "/outbound/for-students"}
+  ],
+  "listen": "127.0.0.1:8765"
+}

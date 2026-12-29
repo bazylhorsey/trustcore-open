@@ -8,6 +8,14 @@ tag. Version numbers follow [semantic versioning](https://semver.org/). Before
 A change to a format, or to what the rules allow or refuse, is always called
 out under its own heading.
 
+## Unreleased
+
+Nothing in the code, the rules or the formats changed.
+
+- `deploy/ollama` and [docs/ollama.md](docs/ollama.md): run Trustcore Open
+  beside an Ollama setup that is already working, with one command. Tested with
+  Open WebUI and with ollmcp, a client for the terminal.
+
 ## 0.2.0
 
 The broker as a service, a container image and a second example. No rule or

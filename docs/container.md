@@ -138,7 +138,8 @@ host install.
 
 **The HTTP listener is not reachable from outside the container.** The
 service only listens on a loopback address, and a container's loopback is its
-own. Use stdio as above. On Linux, `network_mode: host` with `listen` set
+own. Use stdio as above, or run this container in the network of the one your
+agent software runs in, as [ollama.md](ollama.md) does. On Linux, `network_mode: host` with `listen` set
 makes the listener reachable on the host's loopback instead.
 
 **The key is a file in a volume.** `key_command` works in the container, but
