@@ -503,7 +503,9 @@ func (t transfer) Describe(verb string, args map[string]any) (broker.Action, err
 	}
 	size := "unknown"
 	if n, ok := args["bytes"].(float64); ok && n >= 0 {
-		size = fmt.Sprintf("%d bytes", int64(n))
+		if size = fmt.Sprintf("%d bytes", int64(n)); n == 1 {
+			size = "1 byte"
+		}
 	}
 	return broker.Action{
 		Resource: "transfer:" + to,

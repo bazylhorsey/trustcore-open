@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,6 +283,10 @@ func TestExport(t *testing.T) {
 	}
 	if !strings.Contains(shown, "SHA-256="+sum(text)) || !strings.Contains(shown, "Size=15 bytes") {
 		t.Fatalf("the preview does not show what would leave: %s", shown)
+	}
+	one := map[string]any{"file": "/runs/2026-114/x", "to": "qa-review", "sha256": sum("x"), "bytes": float64(1)}
+	if a, err := x.Describe("export", one); err != nil || !slices.Contains(a.Preview.Fields, broker.Field{Label: "Size", Value: "1 byte"}) {
+		t.Fatalf("one byte: %+v %v", a.Preview.Fields, err)
 	}
 	for name, bad := range map[string]map[string]any{
 		"no digest":     {"file": "/runs/2026-114/readings.csv", "to": "qa-review"},

@@ -58,6 +58,7 @@ footer { margin-top: 3rem; font-size: .875rem; overflow-wrap: anywhere; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; margin-top: 1rem; }
 .card h3 { font-size: 1.0625rem; font-weight: 600; margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .card .note { color: var(--soft); font-size: .9375rem; }
+.card .more { font-weight: 600; font-size: .9375rem; }
 
 dl { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: .375rem 1rem; margin: 0 0 1rem; }
 dt { color: var(--soft); }

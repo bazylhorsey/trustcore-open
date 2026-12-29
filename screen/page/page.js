@@ -140,16 +140,27 @@ function add(p) {
   const decline = make("button", { type: "button" }, "Decline");
   const problem = make("p", { className: "error" });
   problem.setAttribute("role", "alert");
+  const more = make("p", { className: "more", hidden: true });
   const el = make("article", { className: "card" },
     make("h3", {}, p.title), list,
     make("p", { className: "note" }, "Asked at " + when(p.asked) + ". Why it needs you: " + p.why + "." +
       (p.reversible ? "" : " Once approved, it cannot be taken back.")),
-    problem, make("div", { className: "actions" }, approve, decline));
+    more, problem, make("div", { className: "actions" }, approve, decline));
 
   const card = {
     el, title: p.title, busy: false, settled: false,
     arm() {
       approve.disabled = decline.disabled = this.busy || !this.settled || document.body.classList.contains("stale");
+      // What matters may be at the end of a long text, so say that it goes on.
+      more.hidden = true;
+      for (const d of list.querySelectorAll("dd")) {
+        const long = d.scrollHeight > d.clientHeight + 2;
+        if (long) d.tabIndex = 0; // so that the arrow keys can scroll it
+        if (!long || !more.hidden) continue;
+        more.textContent = d.previousSibling.textContent + " is longer than its box shows: " +
+          d.textContent.length.toLocaleString() + " characters in all. Scroll inside the box to read the rest.";
+        more.hidden = false;
+      }
     },
   };
   const answer = async (path) => {
@@ -172,10 +183,10 @@ function add(p) {
   };
   approve.addEventListener("click", () => answer("/approve"));
   decline.addEventListener("click", () => answer("/decline"));
-  card.arm();
-  setTimeout(() => { card.settled = true; card.arm(); }, SETTLE);
   cards.set(p.id, card);
   $("waiting").append(el);
+  card.arm();
+  setTimeout(() => { card.settled = true; card.arm(); }, SETTLE);
 }
 
 function outcome(a) {
