@@ -12,10 +12,7 @@ import (
 )
 
 // Access names one thing an action touches.
-type Access struct {
-	Resource string
-	Verb     string
-}
+type Access = policy.Access
 
 // Direct names a tool verb that may be used outside a task, either by a
 // signed-in person acting themselves or by the system.

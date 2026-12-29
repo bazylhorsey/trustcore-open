@@ -26,8 +26,8 @@ check: fmt vet race verifier-is-independent
 
 # The verifier must not link the library that writes the log.
 verifier-is-independent:
-	@if $(GO) list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|/logstore$$|/broker$$'; then \
-		echo "trustcore-verify must not depend on the log writer or the broker"; exit 1; fi
+	@if $(GO) list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|cedar-policy|/logstore$$|/broker$$'; then \
+		echo "trustcore-verify must not depend on the log writer, the broker or the language for office rules"; exit 1; fi
 
 # A short run of every fuzz target.
 fuzz:
@@ -36,6 +36,7 @@ fuzz:
 	$(GO) test ./receipt -run '^$$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 2s
 	$(GO) test ./audit -run '^$$' -fuzz FuzzReplay -fuzztime 20s -fuzzminimizetime 2s
 	$(GO) test ./label -run '^$$' -fuzz FuzzResolve -fuzztime 20s -fuzzminimizetime 2s
+	$(GO) test ./officerules -run '^$$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 2s
 	$(GO) test ./quarantine -run '^$$' -fuzz FuzzNarrow -fuzztime 20s -fuzzminimizetime 2s
 
 # Play the demo, then check what it wrote. The demo refuses to write over an

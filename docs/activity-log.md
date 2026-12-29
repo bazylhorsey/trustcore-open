@@ -138,7 +138,7 @@ A verifier skips record types it does not know and says how many it skipped.
 
 | `decision` | Written when | `ref` points to | `detail` |
 | --- | --- | --- | --- |
-| `started` | the broker starts | | `release`: what the box says it runs. `direct`: what people and the system may do outside a task. `resumed`: the tasks it picked up from before, each with the records of its requests that are still waiting. `not_resumed`: why it picked up nothing, when it tried. |
+| `started` | the broker starts | | `release`: what the box says it runs, and under `policy` the digest of the [office's own rules](office-rules.md) if it has any. `direct`: what people and the system may do outside a task. `resumed`: the tasks it picked up from before, each with the records of its requests that are still waiting. `not_resumed`: why it picked up nothing, when it tried. |
 | `plan_approved` | a person approves a plan; a task and its grant begin | | `scopes`: the grant, as data. `expires`. `request`: a digest of the person's own words. |
 | `delegated` | a narrower grant is made for a sub-agent | | `scopes` |
 | `denied` | an action is refused | | |

@@ -23,6 +23,7 @@ package policy
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/bazylhorsey/trustcore-open/label"
 	"github.com/bazylhorsey/trustcore-open/token"
@@ -41,14 +42,27 @@ const (
 // Valid reports whether e is one of the known effects.
 func (e Effect) Valid() bool { return e == Read || e == Write || e == Send }
 
+// Access names one thing an action touches.
+type Access struct {
+	Resource string
+	Verb     string
+}
+
 // Request is everything the policy may look at for one action.
 type Request struct {
+	Who  string    // the person the task runs for
+	Time time.Time // when the policy is asked
+
 	Tool     string
 	Verb     string
 	Resource string
 	Effect   Effect
 	Args     map[string]any
 	Labels   map[string]label.Label
+
+	// Also lists what else the action touches. Attaching a file to an email
+	// is also a read of that file.
+	Also []Access
 
 	// Scope is the grant that covers the action, or nil. NoScope says why not.
 	Scope   *token.Scope

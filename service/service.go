@@ -104,6 +104,11 @@ type Config struct {
 	// countersigned from outside. See docs/witnesses.md. It is the only
 	// thing that makes the service itself connect to anywhere.
 	Witnesses string `json:"witnesses,omitempty"`
+
+	// Rules is the path of the office's own rules, if it has any. They can
+	// only refuse more or ask more. See docs/office-rules.md. A change takes
+	// effect at the next start.
+	Rules string `json:"rules,omitempty"`
 }
 
 // LoadConfig reads and checks config.json in dir.
@@ -136,16 +141,17 @@ type Grant struct {
 
 // Status describes the service for a person.
 type Status struct {
-	Origin  string    `json:"origin"`
-	Version string    `json:"version"`
-	You     string    `json:"you,omitempty"` // the name an answer from this caller would be recorded under
-	Listen  string    `json:"listen,omitempty"`
-	Folders []string  `json:"folders"`
-	Queues  []string  `json:"queues"`
-	Uses    []string  `json:"connectors,omitempty"` // each connector and what it can be asked to do
-	Witness *Witness  `json:"witness,omitempty"`    // set when the log is countersigned from outside
-	Active  *Active   `json:"active,omitempty"`
-	Pending []Waiting `json:"pending"`
+	Origin  string       `json:"origin"`
+	Version string       `json:"version"`
+	You     string       `json:"you,omitempty"` // the name an answer from this caller would be recorded under
+	Listen  string       `json:"listen,omitempty"`
+	Folders []string     `json:"folders"`
+	Queues  []string     `json:"queues"`
+	Uses    []string     `json:"connectors,omitempty"` // each connector and what it can be asked to do
+	Witness *Witness     `json:"witness,omitempty"`    // set when the log is countersigned from outside
+	Rules   *OfficeRules `json:"rules,omitempty"`      // set when the office has rules of its own
+	Active  *Active      `json:"active,omitempty"`
+	Pending []Waiting    `json:"pending"`
 }
 
 // Active describes the grant in force.
@@ -210,6 +216,7 @@ type Service struct {
 
 	connectors []*connector.Connector
 	witnesses  *audit.Witnesses // nil when nobody countersigns the log
+	rules      *OfficeRules     // nil when the office has none of its own
 
 	mu      sync.Mutex
 	cur     *active
@@ -244,6 +251,13 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 		}
 		release.Egress = manifest.Digest()
 	}
+	rules, err := loadRules(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if rules != nil {
+		release.Policy = rules.Digest()
+	}
 	witnesses, policy, err := loadWitnesses(cfg, manifest)
 	if err != nil {
 		return nil, err
@@ -271,6 +285,9 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 		tools = append(tools, c)
 	}
 	bc := broker.Config{Log: store, Origin: store.Origin(), Tools: tools, Release: release}
+	if rules != nil {
+		bc.Extra = rules
+	}
 	fail := func(err error) (*Service, error) {
 		store.Close(ctx)
 		host.Close()
@@ -289,7 +306,8 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 	if err != nil {
 		return fail(err)
 	}
-	s := &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, witnesses: witnesses, settled: map[string]settled{}}
+	s := &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, witnesses: witnesses,
+		rules: describeRules(rules, machine(cfg, connectors), host), settled: map[string]settled{}}
 	for _, r := range b.Resumed() {
 		s.pickUp(ctx, r)
 	}
@@ -528,7 +546,7 @@ func (s *Service) Receipt(ctx context.Context, task string) (Ended, error) {
 // Status reports what is configured, what is granted and what is waiting.
 func (s *Service) Status() Status {
 	st := Status{Origin: s.cfg.Origin, Version: trustcore.Version, Listen: s.cfg.Listen,
-		Queues: s.host.Queues(), Uses: s.describeConnectors(), Witness: s.witness(), Folders: []string{}, Pending: []Waiting{}}
+		Queues: s.host.Queues(), Uses: s.describeConnectors(), Witness: s.witness(), Rules: s.rules, Folders: []string{}, Pending: []Waiting{}}
 	for _, f := range s.host.Folders() {
 		name := f.Name
 		if !f.Write {
@@ -573,7 +591,7 @@ func (s *Service) settle(id string, o broker.Outcome, how string) {
 	case broker.Executed:
 		var text string
 		if s.cur != nil {
-			text, _ = s.open(s.cur.task, o)["text"].(string)
+			text = inWords(o, s.open(s.cur.task, o))
 		}
 		s.settled[id] = settled{how: how + "; it ran", text: text}
 	case broker.Declined:

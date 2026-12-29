@@ -11,7 +11,8 @@ and the signing key stay on the machine's disk, and `trustcore-verify` checks
 the log from outside.
 
 It adds no rule of its own. Every call an agent makes goes through the same
-broker the library has always had.
+broker the library has always had. You can add rules, in one file:
+[office-rules.md](office-rules.md).
 
 > **Status: new in 0.2.0.** It is tested here against two
 > independent MCP client libraries, the official Python and TypeScript ones,
@@ -137,6 +138,7 @@ Then edit `/var/lib/trustcore/config.json`:
 | `model` | Optional. Written on receipts as given. The service cannot check it. |
 | `egress_manifest` | Optional. Path of the machine's [egress manifest](egress-manifest.md). Its digest is written on receipts. |
 | `witnesses` | Optional. Path of a file that says who countersigns this machine's log and where to reach them. See [witnesses.md](witnesses.md). Without it the service itself connects to nothing. |
+| `rules` | Optional. Path of the office's own rules, which can only refuse more or ask more. See [office-rules.md](office-rules.md). |
 
 An unknown setting stops the service from starting.
 
@@ -207,6 +209,9 @@ to the control socket, as the kernel reports it. Nothing the caller says is
 involved. On macOS it records the name the command sends, which is the
 caller's own login name, and file permissions on the socket are the only
 check. There is no sign-in beyond the operating system's.
+
+`trustcore-broker rules` reads the office's own rules back and tries a call
+against them. See [office-rules.md](office-rules.md).
 
 `end` writes the receipt to `receipts/<task>.txt` in the state directory.
 
@@ -467,9 +472,9 @@ software's own tools.
 other software under the same key can produce a valid log. See
 [threat-model.md](threat-model.md) and [attested-boot.md](attested-boot.md).
 
-**A person can approve the wrong thing.** The service and its screen show the
-file's name, size and digest. It does not show what is in the file. Look before you
-approve.
+**A person can approve the wrong thing.** For an export, the service and its
+screen show the file's name, size and digest. They do not show what is in the
+file. Look before you approve.
 
 ## Limits in this version
 

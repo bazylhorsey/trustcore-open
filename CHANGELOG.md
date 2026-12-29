@@ -81,6 +81,33 @@ out under its own heading.
   `logstore.Options.Witnesses`, `receipt.Receipt.Checkpoint` and `.Index`.
 - `examples/witness` and `docs/witnesses.md`.
 
+### Office rules
+
+- An office can add rules of its own, in one file, in
+  [Cedar](https://www.cedarpolicy.com). They can refuse a call or make it wait
+  for a person, and nothing else. `docs/office-rules.md` has the language and
+  some rules to start from.
+- The service: `rules` in the configuration. `trustcore-broker rules` reads
+  the file back, points out what looks like a mistake, and says what the rules
+  would make of a call. The digest of the file is in the log and on receipts,
+  in the `policy` field they always had.
+- `officerules`, which adds a dependency: `cedar-go`. The verifier does not
+  link it.
+- `policy.Request` has `Who`, `Time` and `Also`.
+
+### Changes to what the rules allow or refuse
+
+- When a person approves an action, all rules are asked again, and one that
+  refuses by now stops it.
+- `hosttools`: a call on a path with a link in it is also a call on what the
+  link leads to, and needs a grant for both. Until now a link inside a folder
+  could lead a grant on one part of it to another part. The same goes for a
+  name spelled in upper or lower case where the disk does not mind.
+- A refused call that had no grant no longer tells the agent what else the
+  call would have touched. The log still says it.
+- `write_file` can now wait for a person, if a rule asks. The person is shown
+  the whole text.
+
 ### Corrected
 
 - The documentation said the verifier shares no code with the software that

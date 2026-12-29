@@ -31,8 +31,8 @@ jobs:
         run: go test -race ./...
       - name: The verifier does not link the log writer
         run: |
-          if go list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|/logstore$|/broker$'; then
-            echo "trustcore-verify must not depend on the log writer or the broker"
+          if go list -deps ./cmd/trustcore-verify | grep -E 'transparency-dev/tessera|cedar-policy|/logstore$|/broker$'; then
+            echo "trustcore-verify must not depend on the log writer, the broker or the language for office rules"
             exit 1
           fi
       - name: Injection test set

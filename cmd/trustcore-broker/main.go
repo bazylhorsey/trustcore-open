@@ -18,6 +18,8 @@
 //	trustcore-broker end                    end the grant and write its receipt
 //	trustcore-broker receipt TASK           write a receipt again, once more witnesses have signed
 //
+//	trustcore-broker rules                  read the office's own rules, and try a call against them
+//
 //	trustcore-broker mcp-stdio              connect agent software that speaks MCP over stdio
 //
 // Every command takes --dir, the state directory. It defaults to the
@@ -38,6 +40,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/bazylhorsey/trustcore-open/connector"
 	"github.com/bazylhorsey/trustcore-open/journal"
@@ -49,6 +52,14 @@ const usage = `usage: trustcore-broker <command> [--dir DIR] [options]
 Set up and run
   init --origin NAME   create the state directory, a signing key and a configuration to edit
   serve                run the service until it is stopped
+  rules                read the office's own rules, and say what looks wrong with them.
+                       It does not need the service to be running.
+                         --file FILE          read this file, not the one in the configuration
+  rules TOOL.VERB [NAME=VALUE]...
+                       what those rules would make of a call; nothing is run
+                         --who NAME           the person it is made for (default: you)
+                         --at "2026-12-29 18:30"
+                                              when it is made (default: now)
 
 People
   status               what is configured, what is granted, what is waiting
@@ -119,6 +130,9 @@ func run(cmd string, args []string) error {
 	why := fs.String("why", "", "what the grant is for")
 	port := fs.Int("port", 0, "local port for the approval screen")
 	noOpen := fs.Bool("no-open", false, "do not start a browser")
+	file := fs.String("file", "", "rules file")
+	who := fs.String("who", me(), "the person a call is made for")
+	at := fs.String("at", "", "when a call is made")
 
 	// Accept the id before or after the flags.
 	var positional []string
@@ -160,6 +174,9 @@ func run(cmd string, args []string) error {
 		if st.Witness != nil {
 			fmt.Printf("  witness: %s\n", strings.Join(st.Witness.Lines, "\n           "))
 		}
+		if st.Rules != nil {
+			fmt.Printf("  rules:   %s\n", strings.Join(ruleLines(st.Rules), "\n           "))
+		}
 		fmt.Printf("  people:  %s\n  agents:  %s\n", filepath.Join(*dir, service.SocketFile), filepath.Join(*dir, service.AgentSocketFile))
 		if st.Listen != "" {
 			fmt.Printf("  MCP:     http://%s/mcp (token in %s), or \"trustcore-broker mcp-stdio\"\n", st.Listen, service.TokenFile)
@@ -192,6 +209,9 @@ func run(cmd string, args []string) error {
 			fmt.Printf("Folders  %s\nQueues   %s\n", orNone(st.Folders), orNone(st.Queues))
 			for _, c := range st.Uses {
 				fmt.Printf("Connector %s\n", c)
+			}
+			if st.Rules != nil {
+				fmt.Printf("Rules    %s\n", strings.Join(ruleLines(st.Rules), "\n         "))
 			}
 			if st.Active == nil {
 				fmt.Println("Grant    none. Nothing is open to an agent.")
@@ -274,6 +294,9 @@ func run(cmd string, args []string) error {
 		}
 		return nil
 
+	case "rules":
+		return checkRules(*dir, *file, *who, *at, positional)
+
 	case "mcp-stdio":
 		// One JSON-RPC message per line, in both directions.
 		in := bufio.NewScanner(os.Stdin)
@@ -298,6 +321,63 @@ func run(cmd string, args []string) error {
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("unknown command %q", cmd)
+}
+
+// ruleLines sums up the office's rules, and says which look wrong.
+func ruleLines(r *service.OfficeRules) []string {
+	line := fmt.Sprintf("the office's own: %d refuse, %d ask a person", r.Refuse, r.Ask)
+	return append([]string{line}, r.Notes...)
+}
+
+// checkRules reads a rules file, and tries a call against it if one is given.
+func checkRules(dir, file, who, at string, call []string) error {
+	c, err := service.CheckRules(dir, file)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if len(call) == 0 {
+		for _, r := range c.Rules.List() {
+			does := "refuses"
+			if r.Ask {
+				does = "asks a person"
+			}
+			fmt.Printf("%4d  line %-4d %s: %s\n", r.Number, r.Line, does, r.Reason)
+		}
+		fmt.Printf("\nActions here: %s\nDigest:       %s\n", strings.Join(c.Machine.Actions, ", "), c.Rules.Digest())
+		if len(c.Notes) > 0 {
+			fmt.Println("\nLook at these again:")
+		}
+		for _, n := range c.Notes {
+			fmt.Printf("  %s\n", journal.Visible(n))
+		}
+		return nil
+	}
+	when := time.Now()
+	if at != "" {
+		if when, err = time.ParseInLocation("2006-01-02 15:04", at, time.Local); err != nil {
+			return errors.New(`write the time as "2026-12-29 18:30"`)
+		}
+	}
+	t, err := c.Try(call[0], call[1:], who, when)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s on %s, for %s, on %s\n", call[0], journal.Visible(strings.Join(t.Touches, " and ")), journal.Visible(who), when.Format("Monday 2006-01-02 at 15:04"))
+	for _, f := range t.Found {
+		does := "refuses it"
+		switch {
+		case f.Err != nil:
+			does = "cannot be worked out, so the call is refused (" + journal.Visible(f.Err.Error()) + ")"
+		case f.Rule.Ask:
+			does = "makes it wait for a person"
+		}
+		fmt.Printf("  rule %s, on line %d, %s: %s\n", f.Rule, f.Rule.Line, does, f.Rule.Reason)
+	}
+	if len(t.Found) == 0 {
+		fmt.Println("  No office rule applies. The grant and the built-in rules still do.")
+	}
+	return nil
 }
 
 func orNone(list []string) string {

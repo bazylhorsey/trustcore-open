@@ -24,6 +24,11 @@ func (st Status) Visible() Status {
 	if st.Witness != nil {
 		st.Witness = &Witness{Enough: st.Witness.Enough, Lines: lines(st.Witness.Lines)}
 	}
+	if st.Rules != nil {
+		r := *st.Rules
+		r.Notes = lines(r.Notes)
+		st.Rules = &r
+	}
 	if st.Active != nil {
 		a := *st.Active
 		a.Who, a.Request, a.Allowed = journal.Visible(a.Who), journal.Visible(a.Request), lines(a.Allowed)

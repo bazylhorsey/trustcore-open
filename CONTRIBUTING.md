@@ -14,8 +14,9 @@ not? Do not open an issue.** Report it privately. See [SECURITY.md](SECURITY.md)
   and say what you want to change and why. These are the parts other people
   build on and check against, so they change slowly and on purpose.
 - **A new dependency:** expect to be asked why. Everything outside the log
-  itself is the Go standard library. That is deliberate. Each dependency is
-  more code someone has to read before they can trust the whole.
+  itself and the language for office rules is the Go standard library. That is
+  deliberate. Each dependency is more code someone has to read before they can
+  trust the whole.
 
 ## Setting up
 

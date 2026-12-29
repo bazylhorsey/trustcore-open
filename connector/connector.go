@@ -223,6 +223,21 @@ type Connector struct {
 // Open checks the declarations and that this machine can hold a program to
 // them. Each connector's sandbox is set up once, without running the program.
 func Open(ctx context.Context, configs []Config) ([]*Connector, error) {
+	out, err := Parse(configs)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		if err := tryOut(ctx, c.cfg); err != nil {
+			return nil, fmt.Errorf("connector %q: %w", c.cfg.Name, err)
+		}
+	}
+	return out, nil
+}
+
+// Parse checks declarations without starting anything. What it returns can
+// say what a call would touch.
+func Parse(configs []Config) ([]*Connector, error) {
 	var out []*Connector
 	names := map[string]bool{}
 	for _, c := range configs {
@@ -240,9 +255,6 @@ func Open(ctx context.Context, configs []Config) ([]*Connector, error) {
 			if c.Verbs[i].Path == "" {
 				c.Verbs[i].Path = "/"
 			}
-		}
-		if err := tryOut(ctx, c); err != nil {
-			return nil, fmt.Errorf("connector %q: %w", c.Name, err)
 		}
 		out = append(out, &Connector{cfg: c, slots: make(chan struct{}, maxRunning)})
 	}

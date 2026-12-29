@@ -803,6 +803,77 @@ func TestAdditionalRulesCanOnlyTighten(t *testing.T) {
 		broker.Denied, "does not touch calendars")
 }
 
+// One that may not make a call at all is not told what the call would have
+// touched: that can be where a link leads. The log has it.
+func TestARefusalDoesNotSayWhatElseItWouldHaveTouched(t *testing.T) {
+	f := setup(t)
+	_, tok := f.start("dana", scope("mail:inbox", "read"))
+	o := f.b.Call(f.ctx, tok, journal.Planner, "mail", "send", map[string]any{"to": "sam@yourco.example", "body": "x", "attachments": []any{"/Legal/contracts.md"}})
+	wantStatus(t, o, broker.Denied, "no grant to send mail:send")
+	if strings.Contains(o.Reason, "contracts.md") {
+		t.Fatalf("the refusal says more than it should: %s", o.Reason)
+	}
+	entries := f.log.Entries()
+	if last := entries[len(entries)-1]; len(last.Also) != 1 || last.Also[0].Resource != "files:/Legal/contracts.md" {
+		t.Fatalf("the log does not say what else it would have touched: %+v", last)
+	}
+}
+
+// watched is an additional rule set that keeps what it was asked and answers
+// as it is told to.
+type watched struct {
+	asked  []policy.Request
+	answer policy.Verdict
+}
+
+func (w *watched) Evaluate(q policy.Request) policy.Verdict {
+	w.asked = append(w.asked, q)
+	return w.answer
+}
+
+// The rules are asked again when a person says yes: hours may have passed,
+// and the rules themselves may have changed.
+func TestAdditionalRulesAreAskedAgainAtApproval(t *testing.T) {
+	ctx := context.Background()
+	w, log, clk := office(), &journal.Memory{}, &clock{t: time.Date(2027, 1, 15, 17, 50, 0, 0, time.UTC)}
+	rules := &watched{answer: policy.Verdict{Allow: true}}
+	b, err := broker.New(ctx, broker.Config{Log: log, Tools: w.Tools(), Extra: rules, Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tok, err := b.StartTask(ctx, broker.Plan{Who: "dana", Scopes: []token.Scope{scope("mail:send", "send"), scope("files:/Notes", "read")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"to": "sam@yourco.example", "body": "x", "attachments": []any{"/Notes/acme.md"}}
+	first := b.Call(ctx, tok, journal.Planner, "mail", "send", args)
+	second := b.Call(ctx, tok, journal.Planner, "mail", "send", args)
+	wantStatus(t, first, broker.Pending, "outside the office")
+	wantStatus(t, second, broker.Pending, "outside the office")
+	if q := rules.asked[0]; q.Who != "dana" || !q.Time.Equal(clk.Now()) || len(q.Also) != 1 || q.Also[0] != (broker.Access{Resource: "files:/Notes/acme.md", Verb: "read"}) {
+		t.Fatalf("the rules were not told who, when and what else: %+v", q)
+	}
+
+	// An answer that only asks is what the approval settles.
+	rules.answer = policy.Verdict{Allow: true, NeedsApproval: true, Reasons: []string{"office rule: ask"}}
+	wantStatus(t, b.Approve(ctx, first.Approval, "pat"), broker.Executed, "approved by pat")
+
+	clk.Advance(20 * time.Minute)
+	rules.answer = policy.Verdict{Reasons: []string{"office rule: nothing leaves after six"}}
+	wantStatus(t, b.Approve(ctx, second.Approval, "pat"), broker.Denied, "nothing leaves after six")
+	if q := rules.asked[len(rules.asked)-1]; q.Who != "dana" || !q.Time.Equal(clk.Now()) {
+		t.Fatalf("the rules were asked about the wrong moment: %+v", q)
+	}
+	wantStatus(t, b.Approve(ctx, second.Approval, "pat"), broker.Denied, "no pending approval")
+	if len(w.Outbox()) != 1 {
+		t.Fatalf("%d messages left, want 1", len(w.Outbox()))
+	}
+	last := log.Entries()[len(log.Entries())-1]
+	if last.Decision != journal.Denied || last.Actor != journal.Person || last.Who != "pat" || last.Ref == nil || *last.Ref != second.Entry {
+		t.Fatalf("the log does not say whose yes was refused: %+v", last)
+	}
+}
+
 // A plan that fixes one destination closes the others. A sub-agent's grant
 // must not be a way to open them again.
 func TestASubAgentCannotReopenWhatThePlanClosed(t *testing.T) {

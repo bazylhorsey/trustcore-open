@@ -106,6 +106,109 @@ func TestFilesDescribe(t *testing.T) {
 	}
 }
 
+// A file reached through a link inside its folder has two names, and a call
+// on one of them is a call on both.
+func TestLinksInsideAFolder(t *testing.T) {
+	h, base := setup(t)
+	link := func(to, at string) {
+		t.Helper()
+		if err := os.Symlink(to, filepath.Join(base, "results", at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(base, "results", "open", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "results", "closed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "results", "closed", "pay.csv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link("../closed/pay.csv", "open/file")
+	link("../closed", "open/dir")
+	link("../../open/dir", "open/deep/twice")
+	link("../closed/new.csv", "open/nothing-there")
+	link("../../secret/structure.sdf", "open/out")
+	link(filepath.Join(base, "results", "closed"), "open/absolute")
+	link("round", "open/round")
+	link("deep/..", "open/itself")
+
+	f := tool(h, "files")
+	for p, want := range map[string]string{
+		"/results":                             "",
+		"/results/closed/pay.csv":              "",
+		"/results/open/no-such/file":           "",
+		"/results/closed/pay.csv/x":            "",
+		"/results/open/file":                   "/results/closed/pay.csv",
+		"/results/open/dir":                    "/results/closed",
+		"/results/open/dir/pay.csv":            "/results/closed/pay.csv",
+		"/results/open/deep/twice/pay.csv":     "/results/closed/pay.csv",
+		"/results/open/deep/twice/other/a.csv": "/results/closed/other/a.csv",
+		"/results/open/nothing-there":          "/results/closed/new.csv",
+		"/results/open/itself/x":               "/results/open/x",
+	} {
+		for _, verb := range []string{"list", "read", "write"} {
+			a, err := f.Describe(verb, map[string]any{"path": p, "text": "x"})
+			if err != nil || a.Resource != "files:"+p || (want == "") != (len(a.Also) == 0) ||
+				want != "" && a.Also[0] != (broker.Access{Resource: "files:" + want, Verb: verb}) {
+				t.Errorf("%s %s: %+v, %v, want also %q", verb, p, a, err, want)
+			}
+		}
+	}
+	a, err := tool(h, "transfer").Describe("export", map[string]any{"file": "/results/open/file", "to": "qa-review", "sha256": sum("x")})
+	if err != nil || len(a.Also) != 2 || a.Also[0].Resource != "files:/results/open/file" || a.Also[1] != (broker.Access{Resource: "files:/results/closed/pay.csv", Verb: "read"}) {
+		t.Errorf("export through a link: %+v, %v", a, err)
+	}
+	for p, want := range map[string]string{
+		"/results/open/out":        "outside its folder",
+		"/results/open/absolute/x": "outside its folder",
+		"/results/open/round":      "too many links",
+	} {
+		if a, err := f.Describe("read", map[string]any{"path": p}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %+v, %v, want %q", p, a, err, want)
+		}
+	}
+}
+
+// Where the disk does not care how a name is spelled, the tool does.
+func TestSpelling(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "Payroll", "2026"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Payroll", "Été.csv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat(filepath.Join(dir, "pAYROLL"))
+	folds := err == nil
+	h, err := Open([]Folder{{Name: "finance", Path: dir, Write: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	f := tool(h, "files")
+	for _, p := range []string{"/finance/Payroll", "/finance/Payroll/2026", "/finance/Payroll/Été.csv", "/finance/Payroll/new.csv"} {
+		if _, err := f.Describe("write", map[string]any{"path": p, "text": "x"}); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if !folds {
+		t.Skip("this disk tells upper and lower case apart")
+	}
+	for p, want := range map[string]string{
+		"/finance/payroll":         "/finance/Payroll",
+		"/finance/PAYROLL/2026":    "/finance/Payroll/2026",
+		"/finance/Payroll/été.csv": "/finance/Payroll/Été.csv",
+		"/finance/payroll/new.csv": "/finance/Payroll/new.csv",
+	} {
+		a, err := f.Describe("write", map[string]any{"path": p, "text": "x"})
+		if err != nil || len(a.Also) != 1 || a.Also[0] != (broker.Access{Resource: "files:" + want, Verb: "write"}) {
+			t.Errorf("%s reaches %s and does not say so: %+v, %v", p, want, a, err)
+		}
+	}
+}
+
 func TestFilesExecute(t *testing.T) {
 	h, base := setup(t)
 	f := tool(h, "files")

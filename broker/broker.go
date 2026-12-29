@@ -59,10 +59,12 @@ type Config struct {
 	// when the broker starts and copied onto every receipt.
 	Release receipt.Release
 
-	// Extra is an optional second set of rules, for example an office's own.
-	// It is consulted only for calls the built-in rules already let through,
-	// and it can only tighten: refuse a call, or make it wait for a person.
-	// The built-in rules (policy.Default) always apply and cannot be replaced.
+	// Extra is an optional second set of rules, for example an office's own
+	// (see package officerules). It is consulted only for calls of a task
+	// that the built-in rules already let through, and it can only tighten:
+	// refuse a call, or make it wait for a person. The built-in rules
+	// (policy.Default) always apply and cannot be replaced. Say which rules
+	// these are in Release.Policy, so that the log and receipts do too.
 	Extra policy.Evaluator
 
 	// Handles holds untrusted values. Default: a new store.
@@ -509,26 +511,7 @@ func (b *Broker) Call(ctx context.Context, tok, actor, toolName, verb string, ar
 	base.Resource, base.Effect, base.Also = action.Resource, string(action.Effect), touches(action.Also)
 	base.Args, base.Labels, base.Payload = journal.Loggable(values, labels, action.Payload), labels, action.Payload
 
-	req := policy.Request{Tool: toolName, Verb: verb, Resource: action.Resource, Effect: action.Effect,
-		Args: values, Labels: labels, Payload: action.Payload, ToolAsk: action.Ask}
-	if scopes, err := grant.Matching(action.Resource, verb, values); err != nil {
-		req.NoScope = err.Error()
-	} else {
-		// Of the parts of the plan that cover this call, judge it under the one that fits.
-		req.Scope = b.rules.Choose(scopes, values)
-	}
-	// Anything the call touches implicitly must be granted too.
-	for _, also := range action.Also {
-		if err := token.ValidResource(also.Resource); err != nil {
-			req.Missing = append(req.Missing, err.Error())
-		} else if _, err := grant.FindScope(also.Resource, also.Verb, nil); err != nil {
-			req.Missing = append(req.Missing, fmt.Sprintf("this task has no grant to %s %s", also.Verb, also.Resource))
-		}
-	}
-	verdict := b.rules.Evaluate(req)
-	if verdict.Allow && b.extra != nil {
-		verdict = policy.Tighten(verdict, b.extra.Evaluate(req))
-	}
+	verdict := b.judge(grant, toolName, verb, action, values, labels)
 	if !verdict.Allow {
 		return b.refuse(ctx, base, verdict.Reason())
 	}
@@ -552,6 +535,37 @@ func (b *Broker) Call(ctx context.Context, tok, actor, toolName, verb string, ar
 		return Outcome{Status: Pending, Reason: verdict.Reason(), Entry: idx, Approval: p.ID}
 	}
 	return b.run(ctx, base, tool, action, values, nil, "")
+}
+
+// judge puts one call of a task to the rules: the built-in ones first, then
+// any the office added.
+func (b *Broker) judge(grant token.Grant, tool, verb string, action Action, values map[string]any, labels map[string]label.Label) policy.Verdict {
+	req := policy.Request{Who: grant.User, Time: b.now(), Tool: tool, Verb: verb, Resource: action.Resource, Effect: action.Effect,
+		Args: values, Labels: labels, Also: action.Also, Payload: action.Payload, ToolAsk: action.Ask}
+	if scopes, err := grant.Matching(action.Resource, verb, values); err != nil {
+		req.NoScope = err.Error()
+	} else {
+		// Of the parts of the plan that cover this call, judge it under the one that fits.
+		req.Scope = b.rules.Choose(scopes, values)
+	}
+	// Anything the call touches implicitly must be granted too. When the call
+	// itself is not, that is all the agent is told: where a link leads is not
+	// for one that may not follow it.
+	for _, also := range action.Also {
+		if req.Scope == nil {
+			break
+		}
+		if err := token.ValidResource(also.Resource); err != nil {
+			req.Missing = append(req.Missing, err.Error())
+		} else if _, err := grant.FindScope(also.Resource, also.Verb, nil); err != nil {
+			req.Missing = append(req.Missing, fmt.Sprintf("this task has no grant to %s %s", also.Verb, also.Resource))
+		}
+	}
+	verdict := b.rules.Evaluate(req)
+	if verdict.Allow && b.extra != nil {
+		verdict = policy.Tighten(verdict, b.extra.Evaluate(req))
+	}
+	return verdict
 }
 
 // run writes the "allowed" record, runs the tool, and writes what happened.
@@ -719,6 +733,13 @@ func (b *Broker) Approve(ctx context.Context, approvalID, by string) Outcome {
 		e := base
 		e.Actor, e.Who, e.Ref = journal.Person, by, &p.Entry
 		return b.refuse(ctx, e, "the approval came too late: this task's access has ended")
+	}
+	// So must the rules' answer. An office rule may depend on the hour, and
+	// the rules may have changed since if the broker was restarted.
+	if v := b.judge(p.grant, p.Tool, p.Verb, p.action, p.values, p.Labels); !v.Allow {
+		e := base
+		e.Actor, e.Who, e.Ref = journal.Person, by, &p.Entry
+		return b.refuse(ctx, e, v.Reason())
 	}
 
 	yes := base

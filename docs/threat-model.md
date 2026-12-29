@@ -115,8 +115,8 @@ as sending, because an address can carry data in its query string. The
 reference tool does.
 
 - Every send is parked until a named person approves it. There is no setting
-  that turns this off. An office can add rules of its own, and they can only
-  refuse more or ask more.
+  that turns this off. An office can add [rules of its own](office-rules.md),
+  and they can only refuse more or ask more.
 - The person is shown a preview that the tool drew from the exact values that
   will run. No model writes any part of it.
 - The values that run are the ones stored when the action was parked. Nothing
@@ -360,7 +360,8 @@ contribution this project can receive.
 | No limit on approval requests | A hijacked assistant can wear a person down | Rate limits and batching |
 | Writes inside a grant run without asking | A hijacked assistant can damage what the grant covers | Undo for reversible actions; "ask first" is available now |
 | Digests are unsalted | Short values can be guessed from the log | Salted commitments with selective disclosure |
-| Rules are fixed code | An office cannot add its own without changing code | A policy language, evaluated after the fixed rules |
+| [Office rules](office-rules.md) are not checked from outside | The log and receipts name the file that was in force; the verifier cannot tell that one of its rules should have stopped something | A checker that has the file and evaluates it |
+| Office rules go by names | A second hard link to a file, or its text written elsewhere, is not covered by a rule on the first name | Stays; refuse the read, not only the send |
 | No network enforcement here | The manifest describes; it does not block | The gateway |
 
 ## Reporting a problem

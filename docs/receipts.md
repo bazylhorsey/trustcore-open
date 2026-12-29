@@ -132,7 +132,7 @@ Shown here on several lines. In the log and in a receipt file it is one line.
 | --- | --- |
 | `version` | The software release on the box. |
 | `model` | The model in use: a name and, if the box supplies it, a digest of the weights as loaded. |
-| `policy` | A digest of the policy in force, if the box supplies one. |
+| `policy` | The digest of the [office's own rules](office-rules.md) in force, if there are any. The built-in rules belong to `version`. |
 | `egress` | The digest of the [egress manifest](egress-manifest.md) in force, if the box supplies one. |
 | `boot` | A digest of the measured boot state. Empty until attested boot exists. |
 

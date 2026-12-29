@@ -143,11 +143,35 @@ func reply(r rpcResponse) []byte {
 	return out
 }
 
+// inWords is what a call that ran returned: a text, or the names in a folder.
+func inWords(o broker.Outcome, content map[string]any) string {
+	names, ok := content["names"].([]any)
+	if !ok {
+		text, _ := content["text"].(string)
+		return text
+	}
+	lines := make([]string, 0, len(names))
+	for _, n := range names {
+		lines = append(lines, fmt.Sprint(n))
+	}
+	if len(lines) == 0 {
+		return "(empty)"
+	}
+	if o.Output["truncated"] == true {
+		lines = append(lines, fmt.Sprintf("(%v entries in all; the rest are not shown)", o.Output["count"]))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // tool runs one MCP tool and returns what to tell the agent.
 func (s *Service) tool(ctx context.Context, name string, args map[string]any) (text string, failed, known bool) {
 	arg := func(key string) string { v, _ := args[key].(string); return v }
-	refused := func(o broker.Outcome) (string, bool, bool) {
+	// unless is the answer to a call that did not run.
+	unless := func(o broker.Outcome) (string, bool, bool) {
 		switch o.Status {
+		case broker.Pending:
+			return "Waiting for a person to approve. Nothing has happened yet. Approval id: " + o.Approval +
+				"\nTell the person a request is waiting. Ask approval_status later to learn the answer.", false, true
 		case broker.Denied:
 			return "Refused: " + o.Reason, true, true
 		case broker.Failed:
@@ -166,33 +190,24 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 			lines = append(lines, "- "+a)
 		}
 		lines = append(lines, "Anything that leaves the machine waits for a person's approval. Nothing else is allowed.")
+		if st.Rules != nil {
+			lines = append(lines, "This office has rules of its own as well. They can refuse some of this, or make it wait for a person, and say why.")
+		}
 		return strings.Join(lines, "\n"), false, true
 
 	case "list_files":
 		o, content := s.call(ctx, "files", "list", map[string]any{"path": arg("path")})
 		if !o.OK() {
-			return refused(o)
+			return unless(o)
 		}
-		names, _ := content["names"].([]any)
-		lines := make([]string, 0, len(names))
-		for _, n := range names {
-			lines = append(lines, fmt.Sprint(n))
-		}
-		if len(lines) == 0 {
-			return "(empty)", false, true
-		}
-		if o.Output["truncated"] == true {
-			lines = append(lines, fmt.Sprintf("(%v entries in all; the rest are not shown)", o.Output["count"]))
-		}
-		return strings.Join(lines, "\n"), false, true
+		return inWords(o, content), false, true
 
 	case "read_file":
 		o, content := s.call(ctx, "files", "read", map[string]any{"path": arg("path")})
 		if !o.OK() {
-			return refused(o)
+			return unless(o)
 		}
-		body, _ := content["text"].(string)
-		return body, false, true
+		return inWords(o, content), false, true
 
 	case "write_file":
 		body, ok := args["text"].(string)
@@ -201,7 +216,7 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 		}
 		o, _ := s.call(ctx, "files", "write", map[string]any{"path": arg("path"), "text": body})
 		if !o.OK() {
-			return refused(o)
+			return unless(o)
 		}
 		return fmt.Sprintf("Wrote %d bytes to %s.", len(body), arg("path")), false, true
 
@@ -225,7 +240,7 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 		case broker.Executed:
 			return "Exported.", false, true
 		}
-		return refused(o)
+		return unless(o)
 
 	case "approval_status":
 		id := arg("id")
@@ -251,11 +266,8 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 	switch {
 	case !known:
 		return "", false, false
-	case o.Status == broker.Pending:
-		return "Waiting for a person to approve. Nothing has happened yet. Approval id: " + o.Approval +
-			"\nTell the person a request is waiting. Ask approval_status later to learn the answer.", false, true
 	case o.OK():
 		return answer, false, true
 	}
-	return refused(o)
+	return unless(o)
 }

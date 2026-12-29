@@ -9,7 +9,10 @@
 // Agents never see a real path. A folder is configured with a short name, and
 // a file inside it is addressed as /name/rest/of/path. Every access goes
 // through an os.Root, so a path cannot leave its folder by way of "..", an
-// absolute path or a symbolic link.
+// absolute path or a symbolic link. A link that stays inside its folder is
+// followed, and the call is then also a call on what the link leads to: both
+// names must be granted. The same goes for a name the disk spells another way
+// and answers to all the same.
 //
 // Nothing here decides whether a call is allowed. The broker does that, from
 // what Describe reports.
@@ -26,8 +29,10 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bazylhorsey/trustcore-open/broker"
@@ -154,6 +159,137 @@ func (h *Host) split(p string) (folder, string, error) {
 	return f, rest, nil
 }
 
+// beyond is what a call on p touches under another name: what p leads to if a
+// link is part of it, or the way the disk spells it if that is different. An
+// action is judged by the names it is described with, so a file must not have
+// a second name that nobody mentions.
+//
+// It is what the disk said when the call was described. Nothing an agent can
+// do through these tools makes or moves a link.
+func (h *Host) beyond(p, verb string) ([]broker.Access, error) {
+	f, rest, err := h.split(p)
+	if err != nil {
+		return nil, err
+	}
+	real, err := follow(f.root, rest)
+	if err != nil || real == rest {
+		return nil, err
+	}
+	return []broker.Access{{Resource: "files:" + path.Join("/", f.Name, real), Verb: verb}}, nil
+}
+
+// Look says whether there is a file or folder at p now, and under which path
+// the disk has it. The two differ when a link is part of p.
+func (h *Host) Look(p string) (real string, there bool) {
+	f, rest, err := h.split(p)
+	if err != nil {
+		return p, false
+	}
+	if rest, err = follow(f.root, rest); err != nil {
+		return p, false
+	}
+	_, err = f.root.Lstat(rest)
+	return path.Join("/", f.Name, rest), err == nil
+}
+
+// leadsTo shows a person the other name of the file they are asked about.
+func leadsTo(also []broker.Access) []broker.Field {
+	var out []broker.Field
+	for _, a := range also {
+		out = append(out, broker.Field{Label: "Leads to", Value: strings.TrimPrefix(a.Resource, "files:")})
+	}
+	return out
+}
+
+// follow returns the path name leads to: every link in it replaced by what it
+// points at, and every part spelled as the disk has it. From the first part
+// that cannot be looked at, usually because it does not exist yet, the rest
+// is taken as it is written.
+func follow(root *os.Root, name string) (string, error) {
+	outside := errors.New("the path leads outside its folder")
+	at := "."
+	todo := strings.Split(name, "/")
+	for links := 0; len(todo) > 0; {
+		part := todo[0]
+		todo = todo[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if at == "." {
+				return "", outside
+			}
+			at = path.Dir(at)
+			continue
+		}
+		info, err := root.Lstat(path.Join(at, part))
+		if err != nil {
+			rest := path.Join(append([]string{at, part}, todo...)...)
+			if rest == ".." || strings.HasPrefix(rest, "../") {
+				return "", outside
+			}
+			return rest, nil
+		}
+		if part, err = spelled(root, at, part); err != nil {
+			return "", err
+		}
+		next := path.Join(at, part)
+		if info.Mode()&fs.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		if links++; links > 40 {
+			return "", errors.New("there are too many links in the path")
+		}
+		to, err := root.Readlink(next)
+		if err != nil {
+			return "", plain(err)
+		}
+		if path.IsAbs(to) {
+			return "", outside
+		}
+		todo = append(strings.Split(to, "/"), todo...)
+	}
+	return at, nil
+}
+
+// spelled returns the name a directory has for one of its entries. Some disks
+// answer to "Payroll" when asked for "payroll", and to more than one way of
+// writing an accent. Then a file that was not granted, or that a rule
+// refuses, could be reached by writing its name differently.
+func spelled(root *os.Root, dir, name string) (string, error) {
+	if ascii := strings.IndexFunc(name, func(c rune) bool { return c > unicode.MaxASCII }) < 0; ascii {
+		other := strings.ToUpper(name)
+		if other == name {
+			other = strings.ToLower(name)
+		}
+		if other == name {
+			return name, nil // it has no letters
+		}
+		if _, err := root.Lstat(path.Join(dir, other)); err != nil {
+			return name, nil // this disk tells the two apart
+		}
+	}
+	d, err := root.Open(dir)
+	if err != nil {
+		return "", plain(err)
+	}
+	defer d.Close()
+	names, err := d.Readdirnames(-1)
+	if err != nil {
+		return "", plain(err)
+	}
+	if slices.Contains(names, name) {
+		return name, nil
+	}
+	for _, have := range names {
+		if strings.EqualFold(have, name) {
+			return have, nil
+		}
+	}
+	return "", plain(fs.ErrNotExist)
+}
+
 // Digest returns the SHA-256 and size of a file, for a caller that is about
 // to ask for it to be exported.
 func (h *Host) Digest(p string) (sum string, size int64, err error) {
@@ -225,9 +361,15 @@ func (t files) Describe(verb string, args map[string]any) (broker.Action, error)
 	if err != nil {
 		return broker.Action{}, err
 	}
+	also, err := t.h.beyond(p, verb)
+	if err != nil {
+		return broker.Action{}, err
+	}
 	switch verb {
 	case "list", "read":
-		return broker.Action{Resource: "files:" + p, Effect: policy.Read}, nil
+		title := map[string]string{"list": "List ", "read": "Read "}[verb] + p
+		return broker.Action{Resource: "files:" + p, Effect: policy.Read, Also: also,
+			Preview: broker.Preview{Title: title, Fields: leadsTo(also), Reversible: true}}, nil
 	case "write":
 		text, ok := args["text"].(string)
 		if !ok {
@@ -240,8 +382,9 @@ func (t files) Describe(verb string, args map[string]any) (broker.Action, error)
 			return broker.Action{}, fmt.Errorf("the folder %q is read-only on this machine", f.Name)
 		}
 		// A write stays on the machine. "text" carries content, not a destination.
-		return broker.Action{Resource: "files:" + p, Effect: policy.Write, Payload: []string{"text"},
-			Preview: broker.Preview{Title: "Write " + p, Reversible: false}}, nil
+		return broker.Action{Resource: "files:" + p, Effect: policy.Write, Also: also, Payload: []string{"text"},
+			Preview: broker.Preview{Title: "Write " + p, Reversible: false,
+				Fields: append(leadsTo(also), broker.Field{Label: "Text", Value: text})}}, nil
 	}
 	return broker.Action{}, fmt.Errorf("files has no verb %q", verb)
 }
@@ -340,7 +483,8 @@ func (t transfer) Describe(verb string, args map[string]any) (broker.Action, err
 	if err != nil {
 		return broker.Action{}, err
 	}
-	if _, _, err := t.h.split(p); err != nil {
+	also, err := t.h.beyond(p, "read")
+	if err != nil {
 		return broker.Action{}, err
 	}
 	to, err := str(args, "to")
@@ -366,10 +510,10 @@ func (t transfer) Describe(verb string, args map[string]any) (broker.Action, err
 		// It leaves the machine, so it always waits for a person.
 		Effect: policy.Send,
 		// Exporting a file is also a read of that file, and needs its own grant.
-		Also: []broker.Access{{Resource: "files:" + p, Verb: "read"}},
-		Preview: broker.Preview{Title: "Export " + p + " to " + to, Reversible: false, Fields: []broker.Field{
-			{Label: "File", Value: p}, {Label: "Size", Value: size},
-			{Label: "SHA-256", Value: sum}, {Label: "Goes to", Value: "outbound queue " + to}}},
+		Also: append([]broker.Access{{Resource: "files:" + p, Verb: "read"}}, also...),
+		Preview: broker.Preview{Title: "Export " + p + " to " + to, Reversible: false, Fields: slices.Concat(
+			[]broker.Field{{Label: "File", Value: p}}, leadsTo(also),
+			[]broker.Field{{Label: "Size", Value: size}, {Label: "SHA-256", Value: sum}, {Label: "Goes to", Value: "outbound queue " + to}})},
 	}, nil
 }
 

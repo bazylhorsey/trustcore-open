@@ -34,10 +34,14 @@ func TestMain(m *testing.M) {
 	Reexec()
 	if len(os.Args) == 2 && os.Args[1] == "probe" {
 		client.Serve(func(_ string, args map[string]string) (string, error) { return probe(args["what"], args["at"]) })
-		return
+		leave(0)
 	}
 	os.Exit(m.Run())
 }
+
+// leave ends the program at once. A program built with the race detector
+// otherwise takes a second to end, which is as long as some connectors get.
+func leave(code int) { syscall.RawSyscall(syscall.SYS_EXIT_GROUP, uintptr(code), 0, 0) }
 
 func result(err error) (string, error) {
 	if err != nil {
@@ -210,7 +214,7 @@ func probe(what, at string) (string, error) {
 	case "garbage":
 		fmt.Println("this is not an answer")
 		os.Stderr.WriteString("Kim's password is hunter2")
-		os.Exit(3)
+		leave(3)
 	}
 	return "", fmt.Errorf("the probe does not know %q", what)
 }
@@ -420,6 +424,7 @@ func TestAConnectorThatMisbehaves(t *testing.T) {
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("stopping it took %s", took)
 	}
+	l = newLab(t, nil)
 	l.fails("reading", "flood", "", "returned more than")
 
 	// What it says when it fails is content, and is marked as such.

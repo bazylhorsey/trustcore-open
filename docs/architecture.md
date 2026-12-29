@@ -93,15 +93,15 @@ order. A failure at any step writes a `denied` record and stops.
    call touches implicitly must be covered too, by a part of the plan that
    fixes no arguments.
 8. **Apply the rules.** `policy.Default()`, then any additional rules the
-   broker was configured with, which can only tighten. The answer is run, ask
-   a person, or refuse.
+   broker was configured with, such as an [office's own](office-rules.md),
+   which can only tighten. The answer is run, ask a person, or refuse.
 9. If the answer is **ask**: write `needs_approval`, keep the exact values,
    and return `Pending`. Nothing has happened yet.
 10. If the answer is **run**: write `allowed`. Only once that record is in the
     log does `Tool.Execute` run. Then write `executed` or `failed`.
 
 When a person approves a pending action, the broker checks that the task is
-still alive, writes `approved`, and continues from step 10 with the values it
+still alive and that no rule refuses the action by now, writes `approved`, and continues from step 10 with the values it
 stored at step 9. The arguments are not looked at again and cannot be changed.
 
 The log therefore reads like this for a send:
@@ -235,7 +235,9 @@ The broker depends on a tool being honest about itself. The checklist:
   When in doubt, it sends.
 - **List what else is touched** in `Action.Also`. Attaching a file is a read
   of the file. Replying to a message is a read of the message. Each needs its
-  own grant, and each is written to the log with the call.
+  own grant, and each is written to the log with the call. If the same thing
+  has a second name, such as what a link leads to, list that too: grants and
+  rules go by names.
 - **Declare the payload.** `Action.Payload` names the arguments that carry
   content rather than deciding a destination: a subject, a body, a file's
   text. For a send, everything else is treated as a destination, so list only

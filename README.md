@@ -225,6 +225,7 @@ change what the reader says. It cannot hand the planner instructions.
 | [`token`](token) | Per-task grants an agent can carry but cannot widen. |
 | [`label`](label) | Where each value came from, and the sealed handles that keep content away from the planner. |
 | [`policy`](policy) | The fixed rules that turn one requested action into run, ask a person, or refuse. |
+| [`officerules`](officerules) | Rules an office adds of its own, in Cedar. They can only refuse more or ask more. |
 | [`quarantine`](quarantine) | The boundary between reader and planner, plus early-warning patterns. |
 | [`journal`](journal) | The activity record format. |
 | [`logstore`](logstore) | The log on disk, as a standard tile-based transparency log. |
@@ -248,6 +249,7 @@ Documentation:
 - [Threat model](docs/threat-model.md): what is protected, against whom, and what is not.
 - [The broker service](docs/broker-service.md): install it, connect agent software, and what it does not protect.
 - [With Ollama and Open WebUI](docs/ollama.md): add it to a setup you already have.
+- [Office rules](docs/office-rules.md): say what no agent may do here, whatever it was granted.
 - [Connectors](docs/connectors.md): let an agent use another system through a program you do not have to trust.
 - [The container image](docs/container.md): try it, check a log, or run the service with Docker.
 - [Architecture](docs/architecture.md): how a call moves through the broker, and how to write a tool.
@@ -283,7 +285,9 @@ rules the broker does, on purpose. A mistake in one of those packages would be
 in both, so the formats are [written down](docs/activity-log.md) for anyone who
 wants to write a verifier that shares nothing.
 
-Everything else (tokens, labels, policy, the broker) is the Go standard library.
+An office's own rules are evaluated by [cedar-go](https://github.com/cedar-policy/cedar-go).
+Only the service links it. Everything else (tokens, labels, the fixed rules, the
+broker) is the Go standard library.
 
 ## What this release does not do
 
@@ -312,7 +316,10 @@ Read this before relying on anything.
   was running. It does not prove it.
 - **The egress manifest is a format and a checker.** Enforcing it on the
   network is a gateway's job, and the gateway is not in this release.
-- **The rules are fixed code.** There is no policy language yet.
+- **An office's own rules can only take away.** They can refuse a call or make
+  it wait for a person, and nothing can loosen the fixed ones. The log says
+  which file of them was in force, and the verifier does not evaluate it.
+  [docs/office-rules.md](docs/office-rules.md) says what they do not do.
 
 Inside its grant, a hijacked assistant can still do whatever the grant allows
 that stays inside the office, and a person can still approve something they
@@ -320,8 +327,7 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned, roughly in order: office rules in a policy language; and the first
-hardware validation of attested boot.
+Planned: the first hardware validation of attested boot.
 
 ## This repository and the product
 
