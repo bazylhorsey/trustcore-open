@@ -81,6 +81,10 @@ jobs:
         run: go test ./audit/... ./receipt/... ./journal/... ./egress/... ./policy/... ./token/... ./label/... ./quarantine/... ./injection/...
       - name: Tests of the witness
         run: go test ./witness/... ./cmd/trustcore-witness/...
+      # Other logs than last time, so that every run tries something new. A
+      # failure prints the seed.
+      - name: The second checker agrees
+        run: go test ./crosscheck -rounds 3000 -seed ${{ github.run_number }}
       - name: Check a manifest
         run: go run ./cmd/trustcore-verify egress egress/testdata/office.json
 

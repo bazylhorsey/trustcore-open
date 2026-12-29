@@ -121,10 +121,21 @@ func TestReplayCatchesBrokenRules(t *testing.T) {
 			edit(t, recs, 7, func(e *journal.Entry) { e.Args["to"] = "records@acme-payments.example" })},
 		{"different arguments were approved than were shown", audit.RuleShown,
 			edit(t, recs, 6, func(e *journal.Entry) { e.Args["to"] = "records@acme-payments.example" })},
+		{"another effect was approved than was shown", audit.RuleShown,
+			edit(t, recs, 6, func(e *journal.Entry) { e.Effect = "read" })},
+		{"another effect ran than was shown", audit.RuleShown,
+			edit(t, recs, 7, func(e *journal.Entry) { e.Effect = "write" })},
+		{"what counts as content changed after it was shown", audit.RuleShown,
+			edit(t, recs, 7, func(e *journal.Entry) { e.Payload = append(e.Payload, "to") })},
 		{"content chose the recipient", audit.RuleRouting,
 			edit(t, recs, 7, func(e *journal.Entry) { e.Labels["to"] = untrusted })},
 		{"an action after the task's access ended", audit.RuleLifetime,
 			slices.Concat(recs[:10], [][]byte{recs[2], recs[3]}, recs[10:])},
+		{"an action long after the grant ran out", audit.RuleLifetime,
+			edit(t, recs, 1, func(e *journal.Entry) { e.Detail["expires"] = "2001-01-01T00:00:00.000000Z" })},
+		// The first moment there is must not count as "no end".
+		{"an action under a grant that ran out in the year 1", audit.RuleLifetime,
+			edit(t, recs, 1, func(e *journal.Entry) { e.Detail["expires"] = "0001-01-01T00:00:00.000000Z" })},
 		{"an action for a task that never started", audit.RuleLifetime,
 			slices.Concat(recs[:1], recs[2:])},
 		{"the system sending on its own", audit.RuleApproval,
@@ -168,6 +179,10 @@ func TestReplayCatchesBrokenRules(t *testing.T) {
 			edit(t, recs, 1, func(e *journal.Entry) { delete(e.Detail, "scopes") })},
 		{"a plan whose grant cannot be read", audit.RuleGrant,
 			edit(t, recs, 1, func(e *journal.Entry) { e.Detail["scopes"] = []string{"read on mail:inbox"} })},
+		{"a plan that does not say when its grant runs out", audit.RuleGrant,
+			edit(t, recs, 1, func(e *journal.Entry) { delete(e.Detail, "expires") })},
+		{"a plan with an end that is no time", audit.RuleGrant,
+			edit(t, recs, 1, func(e *journal.Entry) { e.Detail["expires"] = "never" })},
 		{"a recipient other than the one the plan fixed", audit.RuleGrant,
 			plan(inbox, sendTo("lena@parkconsulting.example"))},
 		{"a cc next to a recipient the plan fixed", audit.RuleGrant,
@@ -325,6 +340,94 @@ func TestReplayCatchesAForgedReceipt(t *testing.T) {
 	wantProblem(t, replay(forge(func(s *receipt.Statement) { s.Log = "another.test/activity" })), audit.RuleReceipt)
 	wantProblem(t, replay(forge(func(s *receipt.Statement) { s.Task = "task_0000000000000000" })), audit.RuleReceipt)
 	wantProblem(t, replay(slices.Concat(recs, recs[10:])), audit.RuleReceipt) // two receipts for one task
+	wantProblem(t, replay(forge(func(s *receipt.Statement) { s.Time = "yesterday" })), audit.RuleFormat)
+	wantProblem(t, replay(forge(func(s *receipt.Statement) { // correct as far as it goes, and it stops short
+		var roll receipt.Roll
+		for i := 1; i <= 8; i++ {
+			roll.Add(uint64(i), journal.LeafHash(recs[i]))
+		}
+		s.Entries = roll.Entries()
+	})), audit.RuleReceipt)
+}
+
+// Listing one approval twice must not make up for one that is left out.
+func TestAReceiptCannotHideAnApproval(t *testing.T) {
+	recs := healthy(t)
+	var st receipt.Statement
+	if err := json.Unmarshal(recs[10], &st); err != nil {
+		t.Fatal(err)
+	}
+	// The same task, with its send approved and run a second time.
+	again := slices.Concat(recs[:9], recs[5:9])
+	for i, ref := range map[int]uint64{10: 9, 11: 10, 12: 11} {
+		again = edit(t, again, i, func(e *journal.Entry) { e.Ref = &ref })
+	}
+	again = append(again, recs[9])
+	var roll receipt.Roll
+	for i, r := range again[1:] {
+		roll.Add(uint64(i+1), journal.LeafHash(r))
+	}
+	st.Entries = roll.Entries()
+	first := st.Approvals[0]
+	second := first
+	second.Entry = 10
+	with := func(a ...receipt.Approval) [][]byte {
+		s := st
+		s.Approvals = a
+		raw, err := journal.Encode(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(slices.Clone(again), raw)
+	}
+	if rep := replay(with(first, second)); !rep.OK() {
+		t.Fatalf("the honest receipt has problems: %v", rep.Problems)
+	}
+	wantProblem(t, replay(with(first)), audit.RuleReceipt)
+	wantProblem(t, replay(with(first, first)), audit.RuleReceipt)
+}
+
+// A record has to read the same to everyone. Readers of JSON differ in what
+// they do with a name that is there twice or spelled in another case, with
+// bytes that are not text, and with what follows the value.
+func TestARecordReadsTheSameToEveryone(t *testing.T) {
+	recs := healthy(t)
+	with := func(i int, old, new string) [][]byte {
+		t.Helper()
+		if !strings.Contains(string(recs[i]), old) {
+			t.Fatalf("record %d has no %s", i, old)
+		}
+		out := slices.Clone(recs)
+		out[i] = []byte(strings.Replace(string(recs[i]), old, new, 1))
+		return out
+	}
+	for name, log := range map[string][][]byte{
+		"a name that is there twice":          with(7, `{"type"`, `{"who":"sam","type"`),
+		"a type that is there twice":          with(7, `{"type"`, `{"type":"something-else/v1","type"`),
+		"a name twice inside the arguments":   with(7, `"args":{`, `"args":{"to":"lena@parkconsulting.example",`),
+		"bytes that are not text":             with(7, `"who":"dana"`, "\"who\":\"dan\xff\""),
+		"half a character":                    with(7, `"who":"dana"`, `"who":"\ud800"`),
+		"a second value after the first":      with(7, `{"type"`, `{} {"type"`),
+		"no object at all":                    with(7, string(recs[7]), `"nothing to see here"`),
+		"null":                                with(7, string(recs[7]), `null`),
+		"nested without end":                  with(7, string(recs[7]), strings.Repeat("[", 30000)+strings.Repeat("]", 30000)),
+		"a time that is no time":              with(7, `"time":"`, `"time":"x`),
+		"a time in another form":              with(7, `Z","decision"`, `+00:00","decision"`),
+		"a field of the wrong kind":           with(7, `"ref":6`, `"ref":"6"`),
+		"a reference that is no whole number": with(7, `"ref":6`, `"ref":6.0`),
+	} {
+		t.Run(name, func(t *testing.T) { wantProblem(t, replay(log), audit.RuleFormat) })
+	}
+
+	// A name in another case is another name. This record has no approval.
+	wantProblem(t, replay(with(7, `"ref":6`, `"REF":6`)), audit.RuleApproval)
+	// A field this version does not know changes nothing.
+	log := with(8, `{"type"`, `{"who_else":["sam"],"type"`)
+	for _, p := range replay(log).Problems {
+		if p.Rule != audit.RuleReceipt { // the receipt commits to the record as it was
+			t.Errorf("a field that is not known: %v", p)
+		}
+	}
 }
 
 func TestReplayWarnings(t *testing.T) {
@@ -404,6 +507,19 @@ func (k *keeper) History(_ context.Context, from uint64, each func(uint64, []byt
 		}
 	}
 	return nil
+}
+
+// A list of tasks that cannot be read to its end picks up none of them.
+func TestAHalfReadableRestart(t *testing.T) {
+	recs := edit(t, restarted(t), 4, func(e *journal.Entry) {
+		e.Detail["resumed"] = append(e.Detail["resumed"].([]any), "and one more")
+	})
+	rep := replay(recs)
+	wantProblem(t, rep, audit.RuleFormat)
+	wantProblem(t, rep, audit.RuleRestart)
+	if rep.Resumed != 0 {
+		t.Errorf("picked up %d tasks", rep.Resumed)
+	}
 }
 
 func TestReplayOfARestart(t *testing.T) {

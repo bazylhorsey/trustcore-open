@@ -4,6 +4,7 @@
 package token
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,33 @@ func TestConstraintsAndFindScope(t *testing.T) {
 	_, err = g.FindScope("files:/Legal/contracts.md", "read", nil)
 	if err == nil || !strings.Contains(err.Error(), "no grant to read files:/Legal/contracts.md") {
 		t.Fatalf("no grant: %v", err)
+	}
+}
+
+// A fixed value is compared with the text a value has in the log, and a value
+// that has no such text never matches.
+func TestConstraintsOnValuesThatAreNotText(t *testing.T) {
+	check := func(v any, allowed ...string) bool {
+		return NewScope("db:table", []string{"write"}, false, map[string][]string{"n": allowed}).
+			Check("db:table", "write", map[string]any{"n": v}) == nil
+	}
+	for name, ok := range map[string]bool{
+		"a number":                   check(1000000.0, "1000000"),
+		"a number from a log":        check(json.Number("1.50"), "1.50"),
+		"true":                       check(true, "true"),
+		"a list":                     check([]any{"a", 2.0}, "a", "2"),
+		"not another form":           !check(1000000.0, "1e+06"),
+		"not null in a list":         !check([]any{"a", nil}, "a", "null", "<nil>"),
+		"not an object":              !check(map[string]any{"a": 1}, `{"a":1}`, "map[a:1]"),
+		"not a list in a list":       !check([]any{[]any{"a"}}, "a", `["a"]`, "[a]"),
+		"not an empty list":          !check([]any{}, "", "[]"),
+		"not null":                   !check(nil, "", "null", "<nil>"),
+		"the empty text is a value":  check("", ""),
+		"not one of two in the list": !check([]any{"a", "b"}, "a"),
+	} {
+		if !ok {
+			t.Errorf("%s: wrong answer", name)
+		}
 	}
 }
 

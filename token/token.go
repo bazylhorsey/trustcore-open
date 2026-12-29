@@ -138,24 +138,41 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// asStrings flattens an argument value into strings for constraint checks.
-func asStrings(v any) []string {
+// asStrings flattens an argument value into strings for constraint checks. A
+// number, true and false count as the text they have in JSON, which is also
+// how the log holds them. It reports false for a value that no fixed text can
+// stand for: an object, or a list with anything but texts, numbers, true and
+// false in it.
+func asStrings(v any) ([]string, bool) {
 	switch x := v.(type) {
 	case nil:
-		return nil
-	case string:
-		return []string{x}
+		return nil, true
 	case []string:
-		return x
+		return x, true
 	case []any:
 		out := make([]string, 0, len(x))
 		for _, e := range x {
-			out = append(out, fmt.Sprint(e))
+			s, ok := asText(e)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
 		}
-		return out
-	default:
-		return []string{fmt.Sprint(x)}
+		return out, true
 	}
+	s, ok := asText(v)
+	return []string{s}, ok
+}
+
+func asText(v any) (string, bool) {
+	if s, ok := v.(string); ok {
+		return s, true
+	}
+	raw, err := json.Marshal(v)
+	if err != nil || len(raw) == 0 || strings.ContainsRune(`{["n`, rune(raw[0])) {
+		return "", false
+	}
+	return string(raw), true
 }
 
 // errNoMatch means a scope simply does not apply (wrong verb or resource).
@@ -173,8 +190,8 @@ func (s Scope) Check(resource, verb string, args map[string]any) error {
 	sort.Strings(keys)
 	for _, k := range keys {
 		allowed := s.Constraints[k]
-		vals := asStrings(args[k])
-		if len(vals) == 0 {
+		vals, ok := asStrings(args[k])
+		if !ok || len(vals) == 0 {
 			return fail("this task may only use %s: %s", k, strings.Join(allowed, ", "))
 		}
 		for _, v := range vals {

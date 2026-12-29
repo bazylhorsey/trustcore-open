@@ -2,7 +2,7 @@
 
 GO ?= go
 
-.PHONY: all test race vet fmt check fuzz demo airgap service witness attacks build cross verifier-is-independent
+.PHONY: all test race vet fmt check fuzz crosscheck demo airgap service witness attacks build cross verifier-is-independent
 
 all: check
 
@@ -38,6 +38,10 @@ fuzz:
 	$(GO) test ./label -run '^$$' -fuzz FuzzResolve -fuzztime 20s -fuzzminimizetime 2s
 	$(GO) test ./officerules -run '^$$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 2s
 	$(GO) test ./quarantine -run '^$$' -fuzz FuzzNarrow -fuzztime 20s -fuzzminimizetime 2s
+
+# Thousands of made-up logs, each judged by both checkers. Needs Python.
+crosscheck:
+	$(GO) test ./crosscheck -run BadLogs -v -rounds 10000 -timeout 30m
 
 # Play the demo, then check what it wrote. The demo refuses to write over an
 # existing demo-out directory; delete it yourself between runs.

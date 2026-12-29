@@ -108,7 +108,7 @@ func taskOf(rec []byte) string {
 	var head struct {
 		Task string `json:"task"`
 	}
-	if json.Unmarshal(rec, &head) != nil {
+	if journal.Unmarshal(rec, &head) != nil {
 		return ""
 	}
 	return head.Task
@@ -136,7 +136,7 @@ func printRecord(w io.Writer, width int, i int64, rec []byte) {
 	case journal.EntryType:
 	case receipt.StatementType:
 		var st receipt.Statement
-		if json.Unmarshal(rec, &st) != nil {
+		if journal.Unmarshal(rec, &st) != nil {
 			head("unreadable receipt", "")
 			return
 		}

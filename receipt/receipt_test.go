@@ -169,6 +169,14 @@ func TestAReceiptThatDoesNotCheckOut(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 	})
+	t.Run("an index in another spelling", func(t *testing.T) {
+		for _, other := range []string{"+1", "01", "1 "} {
+			r, _ := New(record, bytes.Replace(proof, []byte("\nindex 1\n"), []byte("\nindex "+other+"\n"), 1))
+			if _, err := r.Verify(log.policy); err == nil {
+				t.Errorf("accepted index %q", other)
+			}
+		}
+	})
 	t.Run("not a receipt at all", func(t *testing.T) {
 		for _, bad := range []string{"", "just one line", "{}\n\nc2sp.org/tlog-proof@v1\n", `{"type":"ai-receipt/v1"}` + "\n\nnot a proof"} {
 			if _, err := Parse([]byte(bad)); err == nil {

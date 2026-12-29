@@ -19,6 +19,31 @@ out under its own heading.
   this version to check such a log. Every other log checks as before.
 - The verifier now reports an action that was allowed more than a minute after
   its grant ran out. No broker released so far writes one.
+- The verifier reads records more strictly, so that a record cannot say one
+  thing to it and another to other software. It now reports as unreadable: a
+  name that is there twice in one object, bytes that are not text, anything
+  after the record, and a time that is not in the form the log uses. A name in
+  other capitals is another name. Until now the first four were let through or
+  got a warning at most.
+- It also reports a plan that does not say when its grant runs out; an effect,
+  or a choice of which arguments carry content, that differs between what was
+  shown, approved and run; a receipt that lists one approval twice, which could
+  hide that another is missing; a receipt that stops before its task ended; and
+  an empty log whose root is not that of an empty log.
+- No broker released so far writes any of these. Logs and receipts by 0.1.0 and
+  0.2.0 check as before.
+- A limit in a plan is compared with a number, `true` or `false` as the log
+  writes it, in the broker too. An object, a list within a list, or `null` in a
+  list never matches one.
+
+### A second checker
+
+- `docs/verification.md`: the whole procedure for checking a log or a receipt,
+  complete enough to write a verifier from.
+- `crosscheck`: such a verifier, one Python file that uses none of this
+  repository's code. Tests give it and `trustcore-verify` the same good and
+  tampered logs and fail if they disagree. It found two mistakes in code that
+  was new since 0.2.0; its README says which.
 
 ### The approval screen
 

@@ -155,7 +155,7 @@ func (b *Broker) resume(ctx context.Context) ([]resumed, error) {
 		switch journal.TypeOf(raw) {
 		case receipt.StatementType:
 			var r receipt.Statement
-			if json.Unmarshal(raw, &r) == nil && tasks[r.Task] != nil {
+			if journal.Unmarshal(raw, &r) == nil && tasks[r.Task] != nil {
 				tasks[r.Task].over = true
 			}
 			return nil

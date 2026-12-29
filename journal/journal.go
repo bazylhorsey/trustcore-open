@@ -24,8 +24,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,12 +127,53 @@ func Encode(v any) ([]byte, error) {
 	return out, nil
 }
 
-// TypeOf returns the "type" field of a record without decoding the rest.
+// maxDepth is how deep the arrays and objects of a record may be nested.
+const maxDepth = 1000
+
+// Unmarshal reads JSON that came from a log or a receipt. It accepts only
+// what every careful reader reads the same way: valid UTF-8, no object with
+// two members of one name, and nothing after the value. A member counts only
+// under its exact name. Numbers in untyped values keep their text, as
+// json.Number.
+//
+// Without this, a box could write a record that shows one thing to this
+// software and another to somebody else's.
+func Unmarshal(data []byte, into any) error {
+	depth, quoted := 0, false
+	for i := 0; i < len(data); i++ {
+		switch c := data[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '[' || c == '{':
+			if depth++; depth > maxDepth {
+				return fmt.Errorf("it is nested more than %d deep", maxDepth)
+			}
+		case c == ']' || c == '}':
+			depth--
+		}
+	}
+	return jsonv2.Unmarshal(data, into, exactNumbers)
+}
+
+var exactNumbers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, v *any) error {
+	if dec.PeekKind() != '0' {
+		return errors.ErrUnsupported // the usual way
+	}
+	n, err := dec.ReadValue()
+	*v = json.Number(n)
+	return err
+}))
+
+// TypeOf returns the "type" field of a record without decoding the rest. It
+// is empty if there is none or the record cannot be read.
 func TypeOf(record []byte) string {
 	var head struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(record, &head) != nil {
+	if Unmarshal(record, &head) != nil {
 		return ""
 	}
 	return head.Type
@@ -138,9 +182,7 @@ func TypeOf(record []byte) string {
 // Decode parses an activity record.
 func Decode(record []byte) (Entry, error) {
 	var e Entry
-	dec := json.NewDecoder(bytes.NewReader(record))
-	dec.UseNumber()
-	if err := dec.Decode(&e); err != nil {
+	if err := Unmarshal(record, &e); err != nil {
 		return Entry{}, fmt.Errorf("journal: bad record: %w", err)
 	}
 	if e.Type != EntryType {
@@ -259,8 +301,9 @@ func IsCommitment(v any) bool {
 	default:
 		return false
 	}
-	d, ok := m["$digest"].(string)
-	return ok && len(d) == len("sha256:")+64 && d[:7] == "sha256:"
+	d, _ := m["$digest"].(string)
+	d, ok = strings.CutPrefix(d, "sha256:")
+	return ok && len(d) == 64 && strings.Trim(d, "0123456789abcdef") == ""
 }
 
 // Log is the write side of an activity log. Append must not return until the

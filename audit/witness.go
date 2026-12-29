@@ -4,6 +4,7 @@
 package audit
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -32,7 +33,8 @@ type Witnesses struct {
 //	quorum  either
 //
 // The policy is the one Sigsum defined, with keys in the form this software
-// uses. It is the same file that tells a box which witnesses to ask.
+// uses (doc/policy.md in the Go module sigsum.org/sigsum-go).
+// It is the same file that tells a box which witnesses to ask.
 func ParseWitnesses(text string) (*Witnesses, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -42,7 +44,7 @@ func ParseWitnesses(text string) (*Witnesses, error) {
 		text = "witness it " + text + "\nquorum it"
 	}
 	w := &Witnesses{}
-	seen := map[string]bool{}
+	keys, members := map[string]bool{}, map[string]bool{}
 	for line := range strings.Lines(text) {
 		line, _, _ = strings.Cut(line, "#")
 		f := strings.Fields(line)
@@ -55,13 +57,27 @@ func ParseWitnesses(text string) (*Witnesses, error) {
 		case f[0] == "quorum" && len(f) == 2 && f[1] == "none":
 			return nil, errors.New("audit: the witness policy says \"quorum none\", which asks for no countersignature at all")
 		case f[0] == "witness" && len(f) >= 3:
-			// Named twice, one witness could make up a quorum on its own.
-			if seen[f[2]] {
+			// Counted twice, one witness could make up a quorum on its own.
+			// The same key can be spelled in more than one way.
+			_, id, _ := strings.Cut(f[2], "+")
+			_, key64, _ := strings.Cut(id, "+")
+			key, err := base64.StdEncoding.DecodeString(key64)
+			if err != nil {
+				return nil, fmt.Errorf("audit: the key of %q in the witness policy cannot be read: %w", f[1], err)
+			}
+			if keys[string(key)] {
 				return nil, fmt.Errorf("audit: the witness policy lists the key of %q twice", f[1])
 			}
-			seen[f[2]] = true
+			keys[string(key)] = true
 			if len(f) > 3 {
 				w.addresses = append(w.addresses, f[3])
+			}
+		case f[0] == "group" && len(f) >= 4:
+			for _, name := range f[3:] {
+				if members[name] {
+					return nil, fmt.Errorf("audit: the witness policy counts %q more than once", name)
+				}
+				members[name] = true
 			}
 		}
 	}

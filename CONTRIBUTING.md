@@ -58,6 +58,11 @@ Two things are easy to trip over:
   worth something because it does not contain what it checks. `make check`
   fails if it ever does. What they share is the record formats and the fixed
   rules, and that list should not grow.
+- What the verifier checks is written down in
+  [docs/verification.md](docs/verification.md) and done a second time in
+  [`crosscheck`](crosscheck/README.md). A change to it changes all three. Change
+  the document first, and the Python file from the document, not from the Go
+  code. The tests there need Python 3.9 or later, and are skipped without it.
 - `logstore` is the only package that imports Tessera. Keep it that way.
 
 ## How we write

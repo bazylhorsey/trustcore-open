@@ -141,6 +141,12 @@ person approved, that no destination came from content, and that every send
 leads back to a named person's approval. [activity-log.md](activity-log.md)
 lists everything the replay checks.
 
+The verifier shares the record formats and the fixed rules with the broker, so
+a mistake in those would be in both. A [second checker](../crosscheck/README.md)
+that uses none of the code is run against it on good and tampered logs, and has
+to agree. The same people wrote both. Nobody outside the project has reviewed
+either one yet.
+
 ## What a hijacked assistant can still do
 
 This is the honest part. Inside its grant, an assistant that has been turned

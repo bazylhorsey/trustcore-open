@@ -4,14 +4,15 @@
 package audit
 
 import (
-	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"iter"
 	"sort"
 	"time"
 
 	"github.com/bazylhorsey/trustcore-open/journal"
+	"github.com/bazylhorsey/trustcore-open/label"
 	"github.com/bazylhorsey/trustcore-open/policy"
 	"github.com/bazylhorsey/trustcore-open/receipt"
 	"github.com/bazylhorsey/trustcore-open/token"
@@ -91,7 +92,8 @@ type taskState struct {
 	receipt   bool
 	scopes    []token.Scope // what the approved plan grants
 	granted   bool          // the plan's grant could be read
-	expires   time.Time     // when the grant runs out; zero if the plan does not say
+	expires   time.Time     // when the grant runs out
+	limited   bool          // the plan says so in a form that can be read
 }
 
 // resumed is a task a "started" record says it picks up, and which of its
@@ -111,18 +113,18 @@ type act struct {
 	Verb string `json:"verb"`
 }
 
-// recode reads a part of a record's detail into a typed value.
-func recode(from, into any) bool {
+// recode reads a part of a record's detail as a typed value. It returns the
+// whole value or, if any of it cannot be read, nothing.
+func recode[T any](from any) (T, bool) {
+	var into, none T
 	if from == nil {
-		return false
+		return none, false
 	}
 	raw, err := json.Marshal(from)
-	if err != nil {
-		return false
+	if err != nil || jsonv2.Unmarshal(raw, &into, jsonv2.RejectUnknownMembers(true)) != nil {
+		return none, false
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(into) == nil
+	return into, true
 }
 
 type leaf struct {
@@ -140,9 +142,26 @@ func sameCall(a, b journal.Entry) bool {
 	return a.Task == b.Task && a.Tool == b.Tool && a.Verb == b.Verb && a.Resource == b.Resource
 }
 
-func canon(v any) string {
+// stamp reads a time written the way the log writes every time.
+func stamp(s string) (time.Time, bool) {
+	t, err := time.Parse(journal.TimeFormat, s)
+	return t, err == nil && t.Year() > 0 && journal.Stamp(t) == s
+}
+
+// canon is a text that two values share only if they are the same. A list or
+// a set with nothing in it is the same as none.
+func canon[T []string | []journal.Touch | map[string]any | map[string]label.Label](v T) string {
+	if len(v) == 0 {
+		return ""
+	}
 	raw, _ := json.Marshal(v)
 	return string(raw)
+}
+
+// shownAs reports whether an action is the one a person was shown.
+func shownAs(shown, e journal.Entry) bool {
+	return canon(e.Args) == canon(shown.Args) && canon(e.Labels) == canon(shown.Labels) && canon(e.Also) == canon(shown.Also) &&
+		canon(e.Payload) == canon(shown.Payload) && e.Effect == shown.Effect
 }
 
 // Replay walks records in log order and checks them against the rules. It
@@ -178,6 +197,11 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			continue
 		default:
 			rep.Other++
+			var fields map[string]any
+			if err := journal.Unmarshal(raw, &fields); err != nil || fields == nil {
+				problem(i, RuleFormat, "it is not a JSON object that every reader reads the same way")
+				continue
+			}
 			warn(i, RuleUnknown, "a record of a type this version does not know was skipped")
 			continue
 		}
@@ -192,10 +216,15 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			rep.FirstRecord = e.Time
 		}
 		rep.LastRecord = e.Time
-		if e.Time < lastTime {
-			warn(i, RuleClock, "its time (%s) is earlier than the record before it (%s)", e.Time, lastTime)
+		now, timed := stamp(e.Time)
+		if !timed {
+			problem(i, RuleFormat, "its time is %q, which is not a time as the log writes them", e.Time)
+		} else {
+			if e.Time < lastTime {
+				warn(i, RuleClock, "its time (%s) is earlier than the record before it (%s)", e.Time, lastTime)
+			}
+			lastTime = e.Time
 		}
-		lastTime = e.Time
 
 		checkContent(i, e, problem)
 
@@ -250,23 +279,21 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 		case journal.Started:
 			epoch++
 			direct = map[string]map[act]bool{journal.Person: {}, journal.System: {}}
-			var lists map[string][]act
-			if recode(e.Detail["direct"], &lists) {
-				for who, acts := range lists {
-					if direct[who] == nil {
-						continue
-					}
-					for _, a := range acts {
-						direct[who][a] = true
-					}
+			lists, _ := recode[map[string][]act](e.Detail["direct"])
+			for who, acts := range lists {
+				if direct[who] == nil {
+					continue
+				}
+				for _, a := range acts {
+					direct[who][a] = true
 				}
 			}
 			// Whatever was open before a restart is void, except for tasks
 			// this record says the broker picked up, and requests of theirs
 			// that it says are still waiting.
 			waiting := map[int64]bool{}
-			var list []resumed
-			if d := e.Detail["resumed"]; d != nil && !recode(d, &list) {
+			list, readable := recode[[]resumed](e.Detail["resumed"])
+			if e.Detail["resumed"] != nil && !readable {
 				problem(i, RuleFormat, "it does not say, in a form that can be checked, which tasks it picks up")
 			}
 			for _, r := range list {
@@ -321,11 +348,13 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			t = &taskState{started: i, epoch: epoch, ended: -1, who: e.Who,
 				leaves: []leaf{{i, journal.LeafHash(raw)}}, approvals: map[int64]approval{}}
 			tasks[e.Task] = t
-			if t.granted = recode(e.Detail["scopes"], &t.scopes) && len(t.scopes) > 0; !t.granted {
+			t.scopes, _ = recode[[]token.Scope](e.Detail["scopes"])
+			if t.granted = len(t.scopes) > 0; !t.granted {
 				problem(i, RuleGrant, "the plan does not say, in a form that can be checked, what it grants")
 			}
-			if s, ok := e.Detail["expires"].(string); ok {
-				t.expires, _ = time.Parse(journal.TimeFormat, s)
+			expires, _ := e.Detail["expires"].(string)
+			if t.expires, t.limited = stamp(expires); !t.limited {
+				problem(i, RuleGrant, "the plan does not say, in a form that can be checked, when its grant runs out")
 			}
 
 		case journal.AccessEnded:
@@ -369,8 +398,8 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 				if t != nil && live() && c != nil {
 					t.approvals[i] = approval{who: e.Who, time: e.Time, action: e.Verb + " " + e.Resource}
 					calls[i] = &call{entry: e, via: int64(*e.Ref)}
-					if canon(e.Args) != canon(c.entry.Args) {
-						problem(i, RuleShown, "the approved arguments differ from the ones shown at record %d", *e.Ref)
+					if !shownAs(c.entry, e) {
+						problem(i, RuleShown, "what was approved differs from what the person was shown at record %d", *e.Ref)
 					}
 				}
 			}
@@ -382,8 +411,7 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 				approved = answer(journal.Approved)
 				if approved != nil {
 					shown := calls[approved.via]
-					if shown != nil && (canon(e.Args) != canon(shown.entry.Args) || canon(e.Labels) != canon(shown.entry.Labels) ||
-						canon(e.Also) != canon(shown.entry.Also)) {
+					if shown != nil && !shownAs(shown.entry, e) {
 						problem(i, RuleShown, "what ran differs from what the person was shown at record %d", approved.via)
 					}
 				}
@@ -407,7 +435,7 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			checkRouting(i, e, routing, approved != nil, problem)
 			switch {
 			case e.Task != "":
-				if at, err := time.Parse(journal.TimeFormat, e.Time); ok && err == nil && !t.expires.IsZero() && at.After(t.expires.Add(late)) {
+				if ok && timed && t.limited && now.After(t.expires.Add(late)) {
 					problem(i, RuleLifetime, "it was allowed after the grant of task %s had run out", e.Task)
 				}
 				if ok && t.granted {
@@ -424,7 +452,7 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 
 		case journal.Executed, journal.Failed:
 			c := answer(journal.Allowed)
-			if c != nil && e.Decision == journal.Executed && e.Effect == string(policy.Send) {
+			if c != nil && e.Decision == journal.Executed && c.entry.Effect == string(policy.Send) {
 				rep.Sent++
 			}
 			if t != nil && t.ended >= 0 {
@@ -648,10 +676,12 @@ func checkContent(i int64, e journal.Entry, problem func(int64, string, string, 
 func checkReceipt(rep *Report, origin string, i int64, raw []byte, tasks map[string]*taskState,
 	problem func(int64, string, string, ...any)) {
 	var st receipt.Statement
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&st); err != nil {
+	if err := journal.Unmarshal(raw, &st); err != nil {
 		problem(i, RuleFormat, "unreadable receipt: %v", err)
 		return
+	}
+	if _, ok := stamp(st.Time); !ok {
+		problem(i, RuleFormat, "its time is %q, which is not a time as the log writes them", st.Time)
 	}
 	t := tasks[st.Task]
 	switch {
@@ -681,9 +711,15 @@ func checkReceipt(rep *Report, origin string, i int64, raw []byte, tasks map[str
 		problem(i, RuleReceipt, "it commits to %d records (%d to %d), but the log has %d for that task in that range, or their contents differ",
 			st.Entries.Count, st.Entries.First, st.Entries.Last, got.Count)
 	}
+	if t.ended >= 0 && uint64(t.ended) > st.Entries.Last {
+		problem(i, RuleReceipt, "it stops at record %d, but the task's access ended at record %d", st.Entries.Last, t.ended)
+	}
+	listed := map[uint64]bool{}
 	for _, a := range st.Approvals {
 		seen, ok := t.approvals[int64(a.Entry)]
 		switch {
+		case listed[a.Entry]:
+			problem(i, RuleReceipt, "it lists the approval at record %d twice", a.Entry)
 		case !ok:
 			problem(i, RuleReceipt, "it lists an approval at record %d, which is not an approval of that task", a.Entry)
 		case seen.who != a.By:
@@ -693,6 +729,7 @@ func checkReceipt(rep *Report, origin string, i int64, raw []byte, tasks map[str
 		case seen.time != a.Time:
 			problem(i, RuleReceipt, "it gives the approval at record %d a different time than the log does", a.Entry)
 		}
+		listed[a.Entry] = true
 	}
 	if len(st.Approvals) < len(t.approvals) && len(st.Approvals) < 300 {
 		problem(i, RuleReceipt, "it lists %d approvals, the log has %d for that task", len(st.Approvals), len(t.approvals))

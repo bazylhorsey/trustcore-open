@@ -254,6 +254,7 @@ Documentation:
 - [The container image](docs/container.md): try it, check a log, or run the service with Docker.
 - [Architecture](docs/architecture.md): how a call moves through the broker, and how to write a tool.
 - [The activity log](docs/activity-log.md): the record format, and what the verifier checks.
+- [How to check a log](docs/verification.md): the whole procedure, for writing a verifier of your own.
 - [Receipts](docs/receipts.md)
 - [Witnesses](docs/witnesses.md): have someone outside the box countersign its log, so that nobody can write its history again.
 - [The egress manifest](docs/egress-manifest.md)
@@ -282,8 +283,14 @@ The two sides do share some of this repository's own code: the packages that
 define a record, a receipt, a label and a grant, and the fixed rules themselves
 (`journal`, `receipt`, `label`, `token`, `policy`). The verifier applies the same
 rules the broker does, on purpose. A mistake in one of those packages would be
-in both, so the formats are [written down](docs/activity-log.md) for anyone who
-wants to write a verifier that shares nothing.
+in both, and the verifier would not see it.
+
+That is what the [second checker](crosscheck/README.md) is for. It is one Python
+file that uses none of this repository's code, written from a
+[document](docs/verification.md) that has the whole procedure in it. Tests give
+both the same good and tampered logs and fail if they disagree about any of
+them. We wrote both, so this finds slips, not wrong ideas. It is not an audit.
+Anyone can write a third from the same document.
 
 An office's own rules are evaluated by [cedar-go](https://github.com/cedar-policy/cedar-go).
 Only the service links it. Everything else (tokens, labels, the fixed rules, the

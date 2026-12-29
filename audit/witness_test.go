@@ -6,8 +6,10 @@ package audit
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"filippo.io/torchwood"
@@ -102,19 +104,25 @@ func TestWitnesses(t *testing.T) {
 		t.Error("a broken countersignature was accepted")
 	}
 
+	// The same key with the letters of its id in upper case.
+	id := len("one.example+")
+	respelled := oneKey[:id] + strings.ToUpper(oneKey[id:id+8]) + oneKey[id+8:]
 	for what, ask := range map[string]string{
-		"nothing":                 "",
-		"a log's key":             vkey,
-		"no quorum":               policy,
-		"a quorum of nobody":      policy + "quorum none",
-		"a group of nobody":       policy + "group g 0 one two\nquorum g",
-		"more than there are":     policy + "group g 4 one two three\nquorum g",
-		"someone unknown":         policy + "quorum four",
-		"a log line":              "log " + vkey + "\n" + twoOf,
-		"one witness, two names":  policy + "witness again " + oneKey + "\ngroup g 2 one again\nquorum g",
-		"a key with a wrong id":   strings.Replace(oneKey, "one.example", "won.example", 1),
-		"a sentence":              "ask the auditor",
-		"a policy, half of a key": "witness one one.example+12345678\nquorum one",
+		"nothing":                       "",
+		"a log's key":                   vkey,
+		"no quorum":                     policy,
+		"a quorum of nobody":            policy + "quorum none",
+		"a group of nobody":             policy + "group g 0 one two\nquorum g",
+		"more than there are":           policy + "group g 4 one two three\nquorum g",
+		"someone unknown":               policy + "quorum four",
+		"a log line":                    "log " + vkey + "\n" + twoOf,
+		"one witness, two names":        policy + "witness again " + oneKey + "\ngroup g 2 one again\nquorum g",
+		"one witness, twice in a group": policy + "group g 2 one one\nquorum g",
+		"one witness, in two groups":    policy + "group a any one\ngroup b any one two\ngroup g all a b\nquorum g",
+		"one key, another spelling":     policy + "witness again " + respelled + "\ngroup g 2 one again\nquorum g",
+		"a key with a wrong id":         strings.Replace(oneKey, "one.example", "won.example", 1),
+		"a sentence":                    "ask the auditor",
+		"a policy, half of a key":       "witness one one.example+12345678\nquorum one",
 	} {
 		if _, err := ParseWitnesses(ask); err == nil {
 			t.Errorf("%s was accepted as witnesses", what)
@@ -130,5 +138,43 @@ func TestWitnesses(t *testing.T) {
 	}
 	if got := OtherSigners(sign(), boxPolicy); got != nil {
 		t.Errorf("other signers on a checkpoint without any = %q", got)
+	}
+}
+
+// The root of an empty log is the one no record can be checked against.
+func TestAnEmptyLogHasOneRoot(t *testing.T) {
+	const origin = "box.office.example/activity"
+	skey, vkey, err := note.GenerateKey(rand.Reader, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, _ := note.NewSigner(skey)
+	policy, _, err := KeyPolicy(vkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := func(tree tlog.Tree) []byte {
+		out, err := note.Sign(&note.Note{Text: torchwood.Checkpoint{Origin: origin, Tree: tree}.String()}, box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	good, bad := signed(tlog.Tree{Hash: sha256.Sum256(nil)}), signed(tlog.Tree{Hash: sha256.Sum256([]byte("x"))})
+	if _, err := Open(fstest.MapFS{"checkpoint": {Data: bad}}, policy); err == nil {
+		t.Error("an empty log with some other root was accepted")
+	}
+	l, err := Open(fstest.MapFS{"checkpoint": {Data: good}}, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := l.Check(t.Context()); err != nil || !rep.OK() || rep.Size != 0 {
+		t.Errorf("an empty log: %+v, %v", rep, err)
+	}
+	if _, err := l.Extends(t.Context(), good); err != nil {
+		t.Errorf("the empty log does not continue itself: %v", err)
+	}
+	if _, err := l.Extends(t.Context(), bad); err == nil {
+		t.Error("an older empty log with some other root was accepted")
 	}
 }

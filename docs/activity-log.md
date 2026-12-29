@@ -301,17 +301,17 @@ what was found. **Problems** are things an honest broker never writes.
 
 | Rule | A problem is reported when |
 | --- | --- |
-| an action runs only inside a grant | an allowed action of a task is not covered by any part of its approved plan: the verb, the resource, the fixed arguments, a destination the plan left closed, or something else the action touches. Also when the plan said to ask first and no approval is on record, when a plan does not record its grant, and when something done outside a task is not on the list the broker started with. |
+| an action runs only inside a grant | an allowed action of a task is not covered by any part of its approved plan: the verb, the resource, the fixed arguments, a destination the plan left closed, or something else the action touches. Also when the plan said to ask first and no approval is on record, when a plan does not record its grant, or when it runs out, and when something done outside a task is not on the list the broker started with. |
 | content never chooses a destination | an allowed action has an untrusted value in an argument that decides where something goes. A sender's address is accepted only with an approval. |
 | a named person approves every send | an allowed action that sends does not lead back to an approval, or the system sent something on its own. |
-| what ran is what was shown | the arguments, their labels, or what else the action touches differ between what a person was shown, what they approved, and what ran. |
+| what ran is what was shown | the arguments, their labels, which of them carry content, the effect, or what else the action touches differ between what a person was shown, what they approved, and what ran. |
 | every outcome answers an earlier record | an approval, an allowed action or an outcome does not refer to an earlier, open record of the right kind that describes the same action, or refers to one that was already answered. |
 | nothing happens outside a task's lifetime | a record belongs to a task that never started or has ended, a task id is used twice, or an action was allowed more than a minute after its grant ran out. |
 | a restart ends all access | a task that began before the broker last started is used after it, and the record of that start does not list it. Also when that record lists a task, or a waiting request, that was not open at the time. |
 | decisions by people carry a name | a plan, an approval or a refusal by a person has no name on it. |
 | the log does not copy content | an argument that carries content is in the log as a value and not as a commitment. |
-| a receipt matches its task's records | a receipt names the wrong log, task or person, commits to records other than the ones in the log, or lists approvals that differ from the log's. |
-| readable record | a record does not parse, or an action was allowed without a stated effect. |
+| a receipt matches its task's records | a receipt names the wrong log, task or person, commits to records other than the ones in the log, stops before the task ended, or lists approvals that differ from the log's. |
+| readable record | a record does not parse, two readers of JSON could read it differently (a name that is there twice, bytes that are not text), its time is not in the form above, or an action was allowed without a stated effect. |
 
 | Rule | A warning is reported when |
 | --- | --- |
@@ -327,6 +327,11 @@ too, so it passes.
 
 The replay catches a log that contradicts itself. A box that writes a
 consistent fiction passes it. See the threat model.
+
+The tables above say what is checked. [verification.md](verification.md) says
+how, step by step, with every odd case, for someone who wants to write a
+verifier of their own. [`crosscheck`](../crosscheck) holds one, in Python, that
+shares no code with this one.
 
 ## Results for programs
 

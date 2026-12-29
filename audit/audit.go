@@ -72,6 +72,9 @@ func Open(fsys fs.FS, policy torchwood.Policy) (*Log, error) {
 	if err != nil {
 		return nil, fmt.Errorf("audit: the checkpoint is not signed by the expected key: %w", err)
 	}
+	if err := emptyRoot(cp); err != nil {
+		return nil, err
+	}
 	tiles, err := torchwood.NewTileFS(tileFS{fsys})
 	if err != nil {
 		return nil, err
@@ -81,6 +84,15 @@ func Open(fsys fs.FS, policy torchwood.Policy) (*Log, error) {
 		return nil, err
 	}
 	return &Log{Signed: signed, Checkpoint: cp, policy: policy, tiles: tiles, client: client}, nil
+}
+
+// emptyRoot checks the one root that no record can be checked against: a log
+// with nothing in it has the hash of nothing as its root.
+func emptyRoot(cp torchwood.Checkpoint) error {
+	if cp.N == 0 && cp.Hash != sha256.Sum256(nil) {
+		return errors.New("audit: the checkpoint says the log is empty, but its root is not that of an empty log")
+	}
+	return nil
 }
 
 // tileFS serves a log directory to the tile reader.
@@ -193,6 +205,9 @@ func (l *Log) Extends(ctx context.Context, olderSigned []byte) (int64, error) {
 	old, _, err := torchwood.VerifyCheckpoint(olderSigned, l.policy)
 	if err != nil {
 		return 0, fmt.Errorf("audit: the older checkpoint is not signed by the expected key: %w", err)
+	}
+	if err := emptyRoot(old); err != nil {
+		return 0, err
 	}
 	if old.Origin != l.Checkpoint.Origin {
 		return 0, fmt.Errorf("audit: the older checkpoint is for %q, this log is %q", old.Origin, l.Checkpoint.Origin)

@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -28,6 +27,7 @@ import (
 	"strings"
 
 	"filippo.io/torchwood"
+	"github.com/bazylhorsey/trustcore-open/journal"
 	"golang.org/x/mod/sumdb/tlog"
 )
 
@@ -130,8 +130,7 @@ func New(record, proof []byte) (Receipt, error) {
 		return Receipt{}, errors.New("receipt: statement must be a single line")
 	}
 	var st Statement
-	dec := json.NewDecoder(bytes.NewReader(record))
-	if err := dec.Decode(&st); err != nil {
+	if err := journal.Unmarshal(record, &st); err != nil {
 		return Receipt{}, fmt.Errorf("receipt: bad statement: %w", err)
 	}
 	if st.Type != StatementType {
@@ -215,7 +214,7 @@ func splitProof(proof []byte) (int64, []byte, error) {
 	for _, line := range strings.Split(string(head), "\n") {
 		if v, ok := strings.CutPrefix(line, "index "); ok {
 			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n < 0 {
+			if err != nil || n < 0 || v != strconv.FormatInt(n, 10) {
 				return 0, nil, errors.New("receipt: proof has a bad index")
 			}
 			return n, signed, nil
