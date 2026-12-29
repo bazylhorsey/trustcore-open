@@ -238,7 +238,7 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 		how, ok := s.settled[id]
 		s.mu.Unlock()
 		if !ok {
-			return "There is no request with that id. If the grant ended, anything still waiting was cancelled.", false, true
+			return "There is no request with that id. If the grant ended or the service restarted, anything still waiting may have been cancelled.", false, true
 		}
 		text := strings.ToUpper(how.how[:1]) + how.how[1:] + "."
 		if how.text != "" {

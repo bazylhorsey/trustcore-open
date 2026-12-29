@@ -355,3 +355,84 @@ func TestReplayWarnings(t *testing.T) {
 		t.Fatalf("%+v", rep)
 	}
 }
+
+// restarted returns the records of a task that goes on after a restart:
+//
+//	0 started          4 started, picks the task up with record 3 waiting
+//	1 plan_approved    5 approved (3)
+//	2 needs_approval   6 allowed
+//	3 needs_approval   7 executed
+func restarted(t testing.TB) [][]byte {
+	t.Helper()
+	ctx := context.Background()
+	w := simoffice.New()
+	log := &journal.Memory{}
+	st := &keeper{log: log}
+	start := func() *broker.Broker {
+		b, err := broker.New(ctx, broker.Config{Log: log, Origin: "box.test/activity", Tools: w.Tools(), State: st})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	b := start()
+	_, tok, err := b.StartTask(ctx, broker.Plan{Who: "dana", Scopes: []token.Scope{token.NewScope("mail:send", []string{"send"}, false, nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Call(ctx, tok, journal.Planner, "mail", "send", map[string]any{"to": "lee@yourco.example", "body": "Monday works."})
+	p := b.Call(ctx, tok, journal.Planner, "mail", "send", map[string]any{"to": "sam@yourco.example", "body": "Tuesday works."})
+	b = start()
+	b.Approve(ctx, p.Approval, "dana")
+	if recs := log.Records(); len(recs) != 8 {
+		t.Fatalf("expected 8 records, got %d", len(recs))
+	}
+	return log.Records()
+}
+
+type keeper struct {
+	log  *journal.Memory
+	data []byte
+}
+
+func (k *keeper) Save(data []byte) error { k.data = data; return nil }
+func (k *keeper) Load() ([]byte, error)  { return k.data, nil }
+func (k *keeper) History(_ context.Context, from uint64, each func(uint64, []byte) error) error {
+	for i, rec := range k.log.Records()[from:] {
+		if err := each(from+uint64(i), rec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestReplayOfARestart(t *testing.T) {
+	recs := restarted(t)
+	if rep := replay(recs); !rep.OK() || rep.Resumed != 1 || rep.Sent != 1 {
+		t.Fatalf("%+v", rep)
+	}
+	var task string
+	edit(t, recs, 1, func(e *journal.Entry) { task = e.Task })
+	resumes := func(v any) func(*journal.Entry) {
+		return func(e *journal.Entry) { e.Detail["resumed"] = v }
+	}
+	entry := func(i int, change func(*journal.Entry)) []byte { return edit(t, recs, i, change)[i] }
+
+	for name, bad := range map[string]struct {
+		recs [][]byte
+		rule string
+	}{
+		"nothing was picked up": {edit(t, recs, 4, resumes(nil)), audit.RuleRestart},
+		"another task was":      {edit(t, recs, 4, resumes([]any{map[string]any{"task": "task_other"}})), audit.RuleRestart},
+		"the request was not": {edit(t, recs, 4, resumes([]any{map[string]any{"task": task, "waiting": []any{2}}})),
+			audit.RuleRefs},
+		"a request nobody made":  {edit(t, recs, 4, resumes([]any{map[string]any{"task": task, "waiting": []any{1, 2, 3}}})), audit.RuleRestart},
+		"a list nobody can read": {edit(t, recs, 4, resumes("everything")), audit.RuleFormat},
+		"it had ended": {slices.Insert(slices.Clone(recs), 4, entry(1, func(e *journal.Entry) { e.Decision = journal.AccessEnded })),
+			audit.RuleRestart},
+		"an earlier restart ended it": {slices.Insert(slices.Clone(recs), 4, recs[0]), audit.RuleRestart},
+		"the grant had run out":       {edit(t, recs, 6, func(e *journal.Entry) { e.Time = "2199-01-01T00:00:00.000000Z" }), audit.RuleLifetime},
+	} {
+		t.Run(name, func(t *testing.T) { wantProblem(t, replay(bad.recs), bad.rule) })
+	}
+}

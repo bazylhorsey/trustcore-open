@@ -70,8 +70,12 @@ signs it with HMAC-SHA256.
 - A grant lasts an hour by default and a day at most. When it ends, by time or
   because the person stopped the task, the token is revoked and everything
   still waiting for approval is cancelled.
-- Restarting the broker ends every task. This release keeps its working state
-  in memory, and losing it fails closed.
+- Restarting the broker ends every task, unless it was set up to
+  [pick them up again](broker-service.md#across-a-restart). Then the log
+  decides which: a task goes on only if the log holds its approved plan and no
+  end, its time keeps running, and every old token is void. The log's record
+  of the restart names each task that went on. If anything does not fit, they
+  all end.
 - A sub-agent can be given a narrower token. It can never be given a wider
   one. It cannot drop an "ask first" condition its parent carries, and it
   cannot fix a destination of its own next to the ones the plan fixed.
@@ -337,7 +341,8 @@ contribution this project can receive.
 | --- | --- | --- |
 | No proof of which software the box runs | The log and receipts are the box's own account | Attested boot, reproducible builds |
 | No outside countersigning | A rollback or a second history is caught only by someone who kept a checkpoint | Witnesses |
-| Broker state in memory | A restart ends all tasks. A program that embeds the library is fully trusted; the [service](broker-service.md) narrows that to its two sockets | Durable state |
+| The embedding program is trusted | A program that embeds the library is inside the trust boundary; the [service](broker-service.md) narrows that to its two sockets | Stays |
+| A resumed grant depends on the disk not being put back | With `resume` on, restoring the whole state directory to an earlier moment brings back a grant that was active then, until its time runs out | Witnesses |
 | Ordinary agent software has no reader and planner split | Through the service, content a file carries can steer the agent inside its grant; only grants, approvals and the log hold | Agent software built around the split |
 | The caller vouches for who a person is | The broker cannot tell an impostor from the person | Stays with the application; the service boundary will narrow it |
 | No limit on approval requests | A hijacked assistant can wear a person down | Rate limits and batching |

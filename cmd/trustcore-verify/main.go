@@ -248,6 +248,7 @@ type logResult struct {
 
 	Tasks      int `json:"tasks_started"`
 	TasksEnded int `json:"tasks_ended"`
+	Resumed    int `json:"tasks_resumed,omitempty"`
 	Receipts   int `json:"receipts"`
 	Sent       int `json:"sent_outside"`
 	Approvals  int `json:"approvals"`
@@ -318,7 +319,7 @@ func cmdLog(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	res.Records, res.Root = rep.Size, rep.Root
 	res.First, res.Last = rep.FirstRecord, rep.LastRecord
-	res.Tasks, res.TasksEnded, res.Receipts = rep.Tasks, rep.TasksEnded, rep.Receipts
+	res.Tasks, res.TasksEnded, res.Receipts, res.Resumed = rep.Tasks, rep.TasksEnded, rep.Receipts, rep.Resumed
 	res.Sent, res.Approvals, res.Refused, res.Unknown = rep.Sent, rep.Approvals, rep.Refused, rep.Other
 	res.Problems, res.Warnings = findings(rep.Problems), findings(rep.Warnings)
 
@@ -389,6 +390,9 @@ func printLog(w io.Writer, r logResult) {
 
 	fmt.Fprintf(w, "\nWhat the log shows\n")
 	fmt.Fprintf(w, "  %s started, %d ended, %s\n", plural(int64(r.Tasks), "task", "tasks"), r.TasksEnded, plural(int64(r.Receipts), "receipt", "receipts"))
+	if r.Resumed > 0 {
+		fmt.Fprintf(w, "  a task was picked up again after a restart %s\n", plural(int64(r.Resumed), "time", "times"))
+	}
 	fmt.Fprintf(w, "  %s sent something outside the office\n", plural(int64(r.Sent), "action", "actions"))
 	fmt.Fprintf(w, "  %s by a named person\n", plural(int64(r.Approvals), "approval", "approvals"))
 	fmt.Fprintf(w, "  %s refused\n", plural(int64(r.Refused), "action was", "actions were"))

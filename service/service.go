@@ -11,10 +11,11 @@
 // It adds no rule of its own. Every call goes through broker.Broker, and
 // what the broker decides is what happens.
 //
-// One grant is active at a time. A person starts it, it ends when they end
-// it or when its time runs out, and a restart of the service ends it too: a
-// grant lives in memory on purpose, so that nothing a person approved
-// yesterday is still open after a reboot.
+// One grant is active at a time. A person starts it, and it ends when they
+// end it or when its time runs out. A restart of the service ends it too,
+// unless the configuration turns "resume" on: a grant lives in memory on
+// purpose, so that nothing a person approved yesterday is still open after a
+// reboot.
 package service
 
 import (
@@ -84,6 +85,11 @@ type Config struct {
 	// key. It is the hook for keeping the key sealed, for example with
 	// systemd-creds or a TPM. When empty the key is read from signing.key.
 	KeyCommand []string `json:"key_command,omitempty"`
+
+	// Resume keeps a grant, and what is waiting for a person under it, across
+	// a restart of the service. Its time keeps running while the service is
+	// stopped. Off, a restart ends every grant.
+	Resume bool `json:"resume,omitempty"`
 
 	// Model names the model the agent software runs, for receipts. The
 	// service cannot check it; it is written down as given.
@@ -245,18 +251,72 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 	for _, c := range connectors {
 		tools = append(tools, c)
 	}
-	b, err := broker.New(ctx, broker.Config{Log: store, Origin: store.Origin(), Tools: tools, Release: release})
-	if err != nil {
+	bc := broker.Config{Log: store, Origin: store.Origin(), Tools: tools, Release: release}
+	fail := func(err error) (*Service, error) {
 		store.Close(ctx)
 		host.Close()
 		return nil, err
 	}
-	return &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, settled: map[string]settled{}}, nil
+	if cfg.Resume {
+		st, err := newState(dir, key, store)
+		if err != nil {
+			return fail(err)
+		}
+		bc.State = st
+	} else if err := os.Remove(filepath.Join(dir, StateFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fail(err) // it would come back to life if resume were turned on again
+	}
+	b, err := broker.New(ctx, bc)
+	if err != nil {
+		return fail(err)
+	}
+	s := &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, settled: map[string]settled{}}
+	for _, r := range b.Resumed() {
+		s.pickUp(ctx, r)
+	}
+	return s, nil
 }
 
-// Close ends the active grant, writes its receipt and closes the log.
+// pickUp makes a grant from before a restart the active one again. If its
+// time ran out while the service was stopped, it is ended and gets its
+// receipt.
+func (s *Service) pickUp(ctx context.Context, r broker.Resumed) {
+	a := &active{task: r.Task, token: r.Token, who: r.Who, request: r.Request, until: r.Expires}
+	for _, sc := range r.Scopes {
+		a.allowed = append(a.allowed, sc.Describe())
+	}
+	over := !time.Now().Before(r.Expires)
+	s.mu.Lock()
+	if !over {
+		s.watch(a)
+	}
+	s.cur = a
+	s.mu.Unlock()
+	if over {
+		_, _ = s.endTask(ctx, r.Task, "The grant's time ran out while the service was stopped")
+	}
+}
+
+// watch ends a grant a moment before the broker would, so that its receipt
+// is kept.
+func (s *Service) watch(a *active) {
+	a.timer = time.AfterFunc(max(time.Until(a.until)-2*time.Second, 0), func() {
+		_, _ = s.endTask(context.Background(), a.task, "The grant's time ran out")
+	})
+}
+
+// Close stops the service. It ends the active grant and writes its receipt,
+// unless grants are kept across a restart. Then it closes the log.
 func (s *Service) Close(ctx context.Context) error {
-	_, _ = s.End(ctx, "The service stopped")
+	if s.cfg.Resume {
+		s.mu.Lock()
+		if s.cur != nil && s.cur.timer != nil {
+			s.cur.timer.Stop()
+		}
+		s.mu.Unlock()
+	} else {
+		_, _ = s.End(ctx, "The service stopped")
+	}
 	err := s.store.Close(ctx)
 	s.host.Close()
 	return err
@@ -362,10 +422,7 @@ func (s *Service) Grant(ctx context.Context, who string, g Grant) (Active, error
 	// later assumes more than was in force.
 	_ = s.b.Note(ctx, task, journal.System, "", "single agent over MCP: what the agent reads is returned to it as text", nil)
 	a := &active{task: task, token: tok, who: who, request: g.Request, until: time.Now().Add(ttl), allowed: allowed}
-	// End it ourselves a moment before the broker would, so the receipt is kept.
-	a.timer = time.AfterFunc(ttl-2*time.Second, func() {
-		_, _ = s.endTask(context.Background(), task, "The grant's time ran out")
-	})
+	s.watch(a)
 	s.cur = a
 	s.settled = map[string]settled{} // answers from an earlier grant are of no use to this one
 	return a.describe(), nil
@@ -392,7 +449,9 @@ func (s *Service) endTask(ctx context.Context, task, reason string) (Ended, erro
 		s.mu.Unlock()
 		return Ended{}, errors.New("that grant has already ended")
 	}
-	s.cur.timer.Stop()
+	if s.cur.timer != nil {
+		s.cur.timer.Stop()
+	}
 	s.cur = nil
 	s.mu.Unlock()
 

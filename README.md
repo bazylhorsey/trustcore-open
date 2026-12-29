@@ -289,8 +289,10 @@ Read this before relying on anything.
   planner split that the library is built around is not in force there.
   Grants, approvals and the log still are.
   [docs/broker-service.md](docs/broker-service.md) says exactly what holds.
-- **The broker keeps its working state in memory.** Restarting it ends every
-  grant. That fails closed, and it is logged.
+- **A restart ends every grant unless you say otherwise.** The service can be
+  told to pick a grant up again, and
+  [docs/broker-service.md](docs/broker-service.md#across-a-restart) says what
+  that depends on.
 - **Nobody else countersigns the log yet.** Tampering is detectable by anyone
   who checks. A box rolled back to an earlier state is detectable only by
   someone who kept a newer checkpoint (`trustcore-verify log --remember`).
@@ -306,9 +308,9 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned, roughly in order: working state that survives a restart; witnesses
-that countersign checkpoints; office rules in a policy language; and the first
-hardware validation of attested boot.
+Planned, roughly in order: witnesses that countersign checkpoints; office
+rules in a policy language; and the first hardware validation of attested
+boot.
 
 ## This repository and the product
 

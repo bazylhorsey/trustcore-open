@@ -10,7 +10,15 @@ out under its own heading.
 
 ## Unreleased
 
-No rule or format changed.
+### Changes to the log format and to what the verifier checks
+
+- A `started` record may have two new details. `resumed` lists tasks that were
+  picked up from before a restart, and `not_resumed` says why none were. They
+  appear only when `resume` is turned on. **The 0.2.0 verifier does not know
+  them** and reports a task that went on after a restart as a broken rule. Use
+  this version to check such a log. Every other log checks as before.
+- The verifier now reports an action that was allowed more than a minute after
+  its grant ran out. No broker released so far writes one.
 
 ### The approval screen
 
@@ -43,6 +51,16 @@ No rule or format changed.
   keeps a digest of it.
 - `examples/connector`: a connector in Python, including one verb that tries
   to escape. `docs/connectors.md` says what the sandbox does not do.
+
+### Across a restart
+
+- The service: `"resume": true` keeps the grant and its waiting requests
+  across a restart or a power cut. It is off by default, and then a restart
+  ends every grant, as before. The log decides what may be picked up, and
+  records it.
+- `broker.State`, `Config.State` and `Broker.Resumed` are the same thing for a
+  program that uses the library.
+- `audit.Log.RecordsFrom`, `logstore.Store.Size` and `Store.Settle`.
 
 ### Corrected
 

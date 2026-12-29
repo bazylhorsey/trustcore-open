@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"sort"
+	"time"
 
 	"github.com/bazylhorsey/trustcore-open/journal"
 	"github.com/bazylhorsey/trustcore-open/policy"
@@ -39,6 +40,7 @@ type Report struct {
 
 	Tasks       int // tasks started
 	TasksEnded  int
+	Resumed     int // times a task was picked up after a restart
 	Sent        int // actions that sent something outside the office
 	Approvals   int // approvals by a named person
 	Refused     int // actions refused
@@ -89,7 +91,19 @@ type taskState struct {
 	receipt   bool
 	scopes    []token.Scope // what the approved plan grants
 	granted   bool          // the plan's grant could be read
+	expires   time.Time     // when the grant runs out; zero if the plan does not say
 }
+
+// resumed is a task a "started" record says it picks up, and which of its
+// waiting requests can still be answered.
+type resumed struct {
+	Task    string  `json:"task"`
+	Waiting []int64 `json:"waiting"`
+}
+
+// late is how long after a grant has run out an action may still be recorded
+// as allowed: the broker checks the time first and writes the record next.
+const late = time.Minute
 
 // act is a tool verb that may be used outside a task.
 type act struct {
@@ -247,10 +261,44 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 					}
 				}
 			}
-			// Whatever was open before a restart is void. An action that was
-			// allowed but has no outcome may have been cut off mid-way.
+			// Whatever was open before a restart is void, except for tasks
+			// this record says the broker picked up, and requests of theirs
+			// that it says are still waiting.
+			waiting := map[int64]bool{}
+			var list []resumed
+			if d := e.Detail["resumed"]; d != nil && !recode(d, &list) {
+				problem(i, RuleFormat, "it does not say, in a form that can be checked, which tasks it picks up")
+			}
+			for _, r := range list {
+				t := tasks[r.Task]
+				switch {
+				case t == nil:
+					problem(i, RuleRestart, "it picks up task %s, which was never started", r.Task)
+					continue
+				case t.ended >= 0:
+					problem(i, RuleRestart, "it picks up task %s, whose access ended at record %d", r.Task, t.ended)
+					continue
+				case t.epoch != epoch-1:
+					problem(i, RuleRestart, "it picks up task %s, which had already ended with an earlier restart", r.Task)
+					continue
+				}
+				t.epoch = epoch
+				rep.Resumed++
+				for _, idx := range r.Waiting {
+					if c := calls[idx]; c == nil || c.settled || c.entry.Decision != journal.NeedsApproval || c.entry.Task != r.Task {
+						problem(i, RuleRestart, "it says record %d is still waiting for a person, which it was not", idx)
+					} else {
+						waiting[idx] = true
+					}
+				}
+			}
+			// An action that was allowed but has no outcome may have been cut
+			// off mid-way.
 			var cut []int64
 			for idx, c := range calls {
+				if waiting[idx] {
+					continue
+				}
 				if !c.settled && c.entry.Decision == journal.Allowed {
 					cut = append(cut, idx)
 				}
@@ -275,6 +323,9 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			tasks[e.Task] = t
 			if t.granted = recode(e.Detail["scopes"], &t.scopes) && len(t.scopes) > 0; !t.granted {
 				problem(i, RuleGrant, "the plan does not say, in a form that can be checked, what it grants")
+			}
+			if s, ok := e.Detail["expires"].(string); ok {
+				t.expires, _ = time.Parse(journal.TimeFormat, s)
 			}
 
 		case journal.AccessEnded:
@@ -356,6 +407,9 @@ func Replay(origin string, records iter.Seq2[int64, []byte]) *Report {
 			checkRouting(i, e, routing, approved != nil, problem)
 			switch {
 			case e.Task != "":
+				if at, err := time.Parse(journal.TimeFormat, e.Time); ok && err == nil && !t.expires.IsZero() && at.After(t.expires.Add(late)) {
+					problem(i, RuleLifetime, "it was allowed after the grant of task %s had run out", e.Task)
+				}
 				if ok && t.granted {
 					checkGrant(i, e, t.scopes, rules, approved != nil, problem, warn)
 				}

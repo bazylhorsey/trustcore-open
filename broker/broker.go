@@ -11,9 +11,11 @@
 // action is written before the action runs.
 //
 // Tokens are signed with a key that is created in memory when the broker
-// starts and is never written anywhere. Restarting the broker therefore ends
-// every task's access. That is deliberate: this version keeps its working
-// state in memory, and failing closed is the safe way to lose it.
+// starts and is never written anywhere. Restarting the broker therefore voids
+// every token. By default it ends every task too: working state is in memory,
+// and failing closed is the safe way to lose it. A broker that is given a
+// State picks up the tasks the log says were still running, and makes new
+// tokens for them.
 package broker
 
 import (
@@ -75,6 +77,10 @@ type Config struct {
 	// task. They can never send anything outside the office.
 	SystemActions []Direct
 
+	// State, when set, lets tasks survive a restart. See State. Resumed
+	// lists the ones that did.
+	State State
+
 	// Now returns the current time. Default: time.Now.
 	Now func() time.Time
 }
@@ -93,6 +99,10 @@ type task struct {
 	who       string
 	request   string
 	tokenID   string
+	grant     token.Grant
+	plan      uint64   // index of its plan_approved record
+	planLeaf  [32]byte // and that record's hash in the log
+	logged    bool     // the plan's record is written
 	expires   time.Time
 	done      bool
 	roll      receipt.Roll
@@ -123,6 +133,10 @@ type Broker struct {
 	system  map[Direct]bool
 	now     func() time.Time
 	secret  []byte
+	state   State
+	resumed []Resumed
+
+	saveMu sync.Mutex // held while the state is saved; taken before mu
 
 	logMu sync.Mutex // serializes appends, so per-task digests follow log order
 
@@ -141,7 +155,7 @@ func New(ctx context.Context, cfg Config) (*Broker, error) {
 		log: cfg.Log, origin: cfg.Origin, release: cfg.Release, rules: policy.Default(), extra: cfg.Extra, handles: cfg.Handles, now: cfg.Now,
 		tools: map[string]Tool{}, person: map[Direct]bool{}, system: map[Direct]bool{},
 		tasks: map[string]*task{}, approvals: map[string]*pending{}, revoked: map[string]bool{},
-		secret: make([]byte, 32),
+		secret: make([]byte, 32), state: cfg.State,
 	}
 	if b.handles == nil {
 		b.handles = label.NewStore()
@@ -168,12 +182,37 @@ func New(ctx context.Context, cfg Config) (*Broker, error) {
 	// task, so that every direct action in it can be checked against the list.
 	detail := map[string]any{"release": cfg.Release,
 		"direct": map[string]any{"person": listed(b.person), "system": listed(b.system)}}
-	if _, err := b.record(ctx, journal.Entry{Decision: journal.Started, Actor: journal.System,
-		Reason: "The broker started. Any access granted before this point has ended.", Detail: detail}); err != nil {
+	reason := "The broker started. Any access granted before this point has ended."
+	if b.state != nil {
+		carried, err := b.resume(ctx)
+		switch {
+		case err != nil:
+			b.tasks, b.approvals, b.resumed = map[string]*task{}, map[string]*pending{}, nil
+			detail["not_resumed"] = truncate(err.Error(), 300)
+			reason += " Nothing could be picked up: " + truncate(err.Error(), 300)
+		case len(carried) > 0:
+			detail["resumed"] = carried
+			reason = "The broker started and picked up"
+			for i, r := range carried {
+				if i > 0 {
+					reason += ","
+				}
+				reason += " " + r.Task
+			}
+			reason += ". Any other access granted before this point has ended."
+		}
+	}
+	if _, err := b.record(ctx, journal.Entry{Decision: journal.Started, Actor: journal.System, Reason: reason, Detail: detail}); err != nil {
 		return nil, fmt.Errorf("broker: cannot write to the log: %w", err)
 	}
+	b.save()
 	return b, nil
 }
+
+// Resumed lists the tasks picked up from before the last restart. A grant
+// whose time ran out in the meantime is among them, so that it gets its
+// receipt: call Sweep or EndTask to end it.
+func (b *Broker) Resumed() []Resumed { return append([]Resumed(nil), b.resumed...) }
 
 // listed returns a set of direct actions in a fixed order.
 func listed(set map[Direct]bool) []Direct {
@@ -258,7 +297,11 @@ func (b *Broker) record(ctx context.Context, e journal.Entry) (uint64, error) {
 	if e.Task != "" {
 		b.mu.Lock()
 		if t := b.tasks[e.Task]; t != nil {
-			t.roll.Add(idx, journal.LeafHash(raw))
+			leaf := journal.LeafHash(raw)
+			t.roll.Add(idx, leaf)
+			if e.Decision == journal.PlanApproved {
+				t.plan, t.planLeaf, t.logged = idx, leaf, true
+			}
 		}
 		b.mu.Unlock()
 	}
@@ -360,7 +403,7 @@ func (b *Broker) StartTask(ctx context.Context, p Plan) (taskID, tok string, err
 		return "", "", err
 	}
 	b.mu.Lock()
-	b.tasks[taskID] = &task{id: taskID, who: p.Who, request: p.Request, tokenID: grant.TokenID, expires: time.Unix(grant.ExpiresAt, 0)}
+	b.tasks[taskID] = &task{id: taskID, who: p.Who, request: p.Request, tokenID: grant.TokenID, expires: time.Unix(grant.ExpiresAt, 0), grant: grant}
 	b.mu.Unlock()
 
 	// The grant goes into the log as data, so that a verifier can check every
@@ -379,6 +422,7 @@ func (b *Broker) StartTask(ctx context.Context, p Plan) (taskID, tok string, err
 		b.mu.Unlock()
 		return "", "", fmt.Errorf("broker: the plan could not be logged, so the task did not start: %w", err)
 	}
+	b.save()
 	return taskID, tok, nil
 }
 
@@ -504,6 +548,7 @@ func (b *Broker) Call(ctx context.Context, tok, actor, toolName, verb string, ar
 		b.mu.Lock()
 		b.approvals[p.ID] = p
 		b.mu.Unlock()
+		b.save()
 		return Outcome{Status: Pending, Reason: verdict.Reason(), Entry: idx, Approval: p.ID}
 	}
 	return b.run(ctx, base, tool, action, values, nil, "")
@@ -584,20 +629,22 @@ func (b *Broker) run(ctx context.Context, base journal.Entry, tool Tool, action 
 	after.Decision, after.Reason = journal.Executed, summary
 	if len(res.Sources) > 0 || len(res.Outputs) > 0 {
 		after.Detail = map[string]any{"sources": len(res.Sources), "outputs": len(res.Outputs)}
-	}
-	last, lerr := b.record(ctx, after)
-	if lerr != nil {
-		// The action ran and its "allowed" record is in the log, but the outcome
-		// could not be written. Say so rather than report a clean success.
-		return Outcome{Status: Failed, Reason: "the action ran, but its result could not be logged: " + lerr.Error(), Output: output, Entry: idx}
-	}
-	if base.Task != "" {
+		// The log holds only how many there were, so they are saved first.
 		b.mu.Lock()
 		if t := b.tasks[base.Task]; t != nil {
 			t.sources, t.dropped = appendSources(t.sources, res.Sources, t.dropped)
 			t.outputs, t.dropped = appendSources(t.outputs, res.Outputs, t.dropped)
 		}
 		b.mu.Unlock()
+		if base.Task != "" {
+			b.save()
+		}
+	}
+	last, lerr := b.record(ctx, after)
+	if lerr != nil {
+		// The action ran and its "allowed" record is in the log, but the outcome
+		// could not be written. Say so rather than report a clean success.
+		return Outcome{Status: Failed, Reason: "the action ran, but its result could not be logged: " + lerr.Error(), Output: output, Entry: idx}
 	}
 	return Outcome{Status: Executed, Reason: summary, Output: output, Entry: last}
 }
@@ -682,6 +729,7 @@ func (b *Broker) Approve(ctx context.Context, approvalID, by string) Outcome {
 	if err != nil {
 		return Outcome{Status: Failed, Reason: "the approval could not be logged, so nothing was done: " + err.Error()}
 	}
+	b.save()
 	b.mu.Lock()
 	if len(t.approvals) < maxListed {
 		t.approvals = append(t.approvals, receipt.Approval{By: by, Time: yes.Time, Entry: idx, Action: p.Verb + " " + p.Resource})
@@ -705,6 +753,7 @@ func (b *Broker) Decline(ctx context.Context, approvalID, by string) Outcome {
 	idx, err := b.record(ctx, journal.Entry{Decision: journal.Declined, Actor: journal.Person, Who: by, Task: p.Task,
 		Tool: p.Tool, Verb: p.Verb, Resource: p.Resource, Effect: string(p.Effect), Ref: &p.Entry,
 		Reason: by + " declined: " + p.Preview.Title})
+	b.save()
 	if err != nil {
 		return Outcome{Status: Declined, Reason: "Declined; nothing happened (the activity log could not be written: " + err.Error() + ")"}
 	}
@@ -801,6 +850,7 @@ func (b *Broker) endTask(ctx, waitCtx context.Context, taskID, reason string) (u
 	}
 	delete(b.tasks, taskID)
 	b.mu.Unlock()
+	b.save()
 
 	raw, err := journal.Encode(st)
 	if err != nil {

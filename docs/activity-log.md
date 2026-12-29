@@ -136,7 +136,7 @@ A verifier skips record types it does not know and says how many it skipped.
 
 | `decision` | Written when | `ref` points to | `detail` |
 | --- | --- | --- | --- |
-| `started` | the broker starts | | `release`: what the box says it runs. `direct`: what people and the system may do outside a task. |
+| `started` | the broker starts | | `release`: what the box says it runs. `direct`: what people and the system may do outside a task. `resumed`: the tasks it picked up from before, each with the records of its requests that are still waiting. `not_resumed`: why it picked up nothing, when it tried. |
 | `plan_approved` | a person approves a plan; a task and its grant begin | | `scopes`: the grant, as data. `expires`. `request`: a digest of the person's own words. |
 | `delegated` | a narrower grant is made for a sub-agent | | `scopes` |
 | `denied` | an action is refused | | |
@@ -297,8 +297,8 @@ what was found. **Problems** are things an honest broker never writes.
 | a named person approves every send | an allowed action that sends does not lead back to an approval, or the system sent something on its own. |
 | what ran is what was shown | the arguments, their labels, or what else the action touches differ between what a person was shown, what they approved, and what ran. |
 | every outcome answers an earlier record | an approval, an allowed action or an outcome does not refer to an earlier, open record of the right kind that describes the same action, or refers to one that was already answered. |
-| nothing happens outside a task's lifetime | a record belongs to a task that never started or has ended, or a task id is used twice. |
-| a restart ends all access | a task that began before the broker last started is used after it. |
+| nothing happens outside a task's lifetime | a record belongs to a task that never started or has ended, a task id is used twice, or an action was allowed more than a minute after its grant ran out. |
+| a restart ends all access | a task that began before the broker last started is used after it, and the record of that start does not list it. Also when that record lists a task, or a waiting request, that was not open at the time. |
 | decisions by people carry a name | a plan, an approval or a refusal by a person has no name on it. |
 | the log does not copy content | an argument that carries content is in the log as a value and not as a commitment. |
 | a receipt matches its task's records | a receipt names the wrong log, task or person, commits to records other than the ones in the log, or lists approvals that differ from the log's. |

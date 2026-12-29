@@ -61,7 +61,8 @@ network.
    the file's name, size and SHA-256 and approves or declines.
 4. `trustcore-broker end`, or the time limit, ends the grant and writes a
    receipt. A restart of the service ends it too. A grant lives in memory on
-   purpose, so nothing approved yesterday is still open after a reboot.
+   purpose, so nothing approved yesterday is still open after a reboot. If you
+   would rather keep a grant, see [Across a restart](#across-a-restart).
 
 One grant is active at a time.
 
@@ -131,6 +132,7 @@ Then edit `/var/lib/trustcore/config.json`:
 | `people_group` | The group whose members may grant, approve, decline and end. Without it, only the service's own account can. |
 | `agent_group` | The group whose members may make MCP calls through `trustcore-broker mcp-stdio`. Without it, only the service's own account can. |
 | `listen` | Optional. A loopback address such as `127.0.0.1:8765` to serve MCP over HTTP. Other addresses are refused. |
+| `resume` | Optional. `true` keeps the grant, and what is waiting under it, across a restart. See [Across a restart](#across-a-restart). |
 | `key_command` | Optional. A command that prints the private key, instead of `signing.key`. See [The signing key](#the-signing-key). |
 | `model` | Optional. Written on receipts as given. The service cannot check it. |
 | `egress_manifest` | Optional. Path of the machine's [egress manifest](egress-manifest.md). Its digest is written on receipts. |
@@ -249,6 +251,38 @@ in the terminal you started it from:
 ```sh
 ssh -t -L 8770:127.0.0.1:8770 you@the-machine trustcore-broker screen --no-open --port 8770
 ```
+
+### Across a restart
+
+By default a restart of the service ends the grant, and whatever was waiting
+is cancelled. With `"resume": true` in the configuration the service picks the
+grant up again: same task, same end time, same receipt at the end, and the
+same requests waiting for an answer.
+
+- **Its time keeps running** while the service is stopped. A grant that ran
+  out in the meantime is ended at the next start, with its receipt. If the
+  machine's clock was set back, nothing is picked up.
+- **The log decides.** What the service saves only fills in what the log
+  leaves out on purpose. The grant has to be the one the log recorded, and
+  still running according to it. A waiting request comes back only if the
+  service would describe it to a person exactly as it did before: if a queue
+  was removed, or a connector's configuration changed, it is cancelled.
+- **The log says so.** The record of the start names what was picked up, or
+  why nothing was, and `trustcore-verify` checks it.
+- **An action that was cut off is not repeated.** The log shows that it was
+  allowed and has no outcome, and the verifier points it out. Look at whether
+  it happened.
+
+The saved state is `resume.json` in the state directory, readable by the
+service's account only. While a request is waiting it holds what would be
+sent, in full, so treat the file like the documents themselves. It is sealed
+with a key derived from the signing key, and tied to the log. Someone who can
+write to the disk but does not have the key cannot change it or pair it with
+another log. They can put the whole state directory back to an earlier
+moment, which brings back a grant that was active then, if its time has not
+run out. A checkpoint kept somewhere else shows that this happened.
+
+To end a grant before planned maintenance, run `trustcore-broker end` first.
 
 ## Connect agent software
 
@@ -436,8 +470,8 @@ approve.
 - One grant at a time, for one agent.
 - Text files only for `read_file` and `write_file`. `export_file` copies any file.
 - The approval screen answers requests and ends a grant. It does not make one.
-- Receipts are written when a grant is ended or runs out. A grant cut short
-  by a crash or a restart ends without one. The log still shows everything it
-  did, and the verifier still accepts it.
+- Receipts are written when a grant is ended or runs out. Without `resume`, a
+  grant cut short by a crash ends without one. The log still shows everything
+  it did, and the verifier still accepts it.
 - No sign-in beyond the operating system's accounts and groups.
 - Linux and macOS. The verifier also runs on Windows.

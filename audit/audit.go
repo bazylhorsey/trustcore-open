@@ -140,11 +140,14 @@ func (l *Log) Root() string { return base64.StdEncoding.EncodeToString(l.Checkpo
 
 // Records yields every record with its index, in order. Each one is checked
 // against the checkpoint before it is yielded. Call Err when the loop ends.
-func (l *Log) Records(ctx context.Context) iter.Seq2[int64, []byte] {
-	if l.Checkpoint.N == 0 {
+func (l *Log) Records(ctx context.Context) iter.Seq2[int64, []byte] { return l.RecordsFrom(ctx, 0) }
+
+// RecordsFrom is Records, starting at the given index.
+func (l *Log) RecordsFrom(ctx context.Context, index int64) iter.Seq2[int64, []byte] {
+	if index >= l.Checkpoint.N {
 		return func(func(int64, []byte) bool) {}
 	}
-	return l.client.AllEntries(ctx, l.Checkpoint.Tree, 0)
+	return l.client.AllEntries(ctx, l.Checkpoint.Tree, index)
 }
 
 // Err reports whether the last Records loop stopped because of an error,

@@ -204,6 +204,19 @@ func (s *Store) waitFor(ctx context.Context, index uint64) ([]byte, uint64, erro
 	}
 }
 
+// Size is the number of records in the log, including any that no checkpoint
+// covers yet.
+func (s *Store) Size(ctx context.Context) (uint64, error) { return s.reader.IntegratedSize(ctx) }
+
+// Settle returns once a published checkpoint covers the first size records.
+func (s *Store) Settle(ctx context.Context, size uint64) error {
+	if size == 0 {
+		return nil
+	}
+	_, _, err := s.waitFor(ctx, size-1)
+	return err
+}
+
 // Record reads back the record at index, once a checkpoint covers it.
 func (s *Store) Record(ctx context.Context, index uint64) ([]byte, error) {
 	_, size, err := s.waitFor(ctx, index)

@@ -301,6 +301,30 @@ before that point as closed. An action that was allowed but has no recorded
 outcome before a restart is reported as a warning, because it may have been
 cut off half way.
 
+A program that wants tasks to survive gives the broker a `broker.State`. It
+has three methods: save some bytes, load them, and read the log back from a
+given record. At the start, for each saved task, the broker reads the log
+from the task's `plan_approved` record on, and:
+
+- drops the task if that record is not the one that was saved, if the task
+  has ended since, or if an earlier restart did not pick it up;
+- rebuilds from the log what the receipt needs: the task's records and
+  approvals;
+- asks the tool to describe each waiting action again, and drops it if
+  anything about it, from the resource to the preview, differs from its
+  `needs_approval` record;
+- makes a new token. `Broker.Resumed` hands it out. Tokens from before the
+  restart are void, including ones made with `Delegate`, and so are handles.
+
+The `started` record then lists the tasks that go on and the requests that are
+still waiting. The verifier accepts nothing from before the restart that is
+not on that list, and nothing on it that was not open.
+
+What is saved decides what can come back, so an implementation has to notice
+if it was changed. `service/state.go` seals it with a key derived from the
+log's signing key, stores the log's checkpoint with it, and reads the log
+through the verifier's own code.
+
 ## Where the two libraries meet
 
 `logstore` writes the log with Tessera. `audit` and `receipt` read it with
