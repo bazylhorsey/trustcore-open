@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -56,7 +57,7 @@ type finding struct {
 
 type question struct {
 	Name      string   `json:"name,omitempty"`    // with Records: the log's name
-	Records   [][]byte `json:"records,omitempty"` // replay only these
+	Records   []string `json:"records"`           // replay only these, in base64
 	Log       string   `json:"log,omitempty"`     // a log's directory
 	Receipt   string   `json:"receipt,omitempty"` // a receipt's file
 	Key       string   `json:"key"`
@@ -190,7 +191,13 @@ func replay(recs [][]byte) *audit.Report {
 func (s *second) compare(t testing.TB, recs [][]byte) (*audit.Report, error) {
 	t.Helper()
 	rep := replay(recs)
-	return rep, differ(rep, s.ask(t, question{Name: origin, Records: recs}))
+	// As text, so that an empty record, or no records at all, arrives as that.
+	// A nil slice would arrive as null, which is something else in Python.
+	q := question{Name: origin, Records: make([]string, len(recs))}
+	for i, r := range recs {
+		q.Records[i] = base64.StdEncoding.EncodeToString(r)
+	}
+	return rep, differ(rep, s.ask(t, q))
 }
 
 type state struct {

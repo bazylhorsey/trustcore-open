@@ -774,6 +774,7 @@ func TestTheSecondCheckerAsACommand(t *testing.T) {
 		t.Helper()
 		cmd := python(t, args...)
 		out, _ := cmd.CombinedOutput()
+		out = bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")) // as Python writes a new line on Windows
 		if cmd.ProcessState.ExitCode() != want || !strings.Contains(string(out), says) {
 			t.Errorf("%v: exit status %d, want %d and %q\n%s", args, cmd.ProcessState.ExitCode(), want, says, out)
 		}
