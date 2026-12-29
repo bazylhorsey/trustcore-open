@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,9 @@ import (
 )
 
 const origin = "analysis-01.lab.example/activity"
+
+// aTime is a time as the log writes it.
+var aTime = regexp.MustCompile(`"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z"`)
 
 type box struct {
 	t     *testing.T
@@ -215,8 +219,10 @@ func (b *box) check() *audit.Report {
 		b.t.Fatalf("the verifier found problems: %v", rep.Problems)
 	}
 	for i, rec := range log.Records(context.Background()) {
+		// A time such as 09:41:10.412345Z would look like the reading 0.412.
+		said := aTime.ReplaceAllString(string(rec), "")
 		for _, text := range []string{"0.412", "CONFIDENTIAL", "Verdict: pass", b.data} {
-			if strings.Contains(string(rec), text) {
+			if strings.Contains(said, text) {
 				b.t.Errorf("record %d holds content or a real path: %q", i, text)
 			}
 		}

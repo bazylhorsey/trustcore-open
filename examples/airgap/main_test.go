@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -18,6 +19,9 @@ import (
 	"github.com/bazylhorsey/trustcore-open/journal"
 	"github.com/bazylhorsey/trustcore-open/receipt"
 )
+
+// aTime is a time as the log writes it.
+var aTime = regexp.MustCompile(`"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z"`)
 
 func quiet(t *testing.T) {
 	stdout := os.Stdout
@@ -73,8 +77,10 @@ func TestTheExampleHoldsUp(t *testing.T) {
 	}
 	// Nothing the files say is in the log.
 	for i, rec := range log.Records(ctx) {
+		// A time such as 09:41:10.412345Z would look like the reading 0.412.
+		said := aTime.ReplaceAllString(string(rec), "")
 		for _, text := range []string{"0.412", "bubble", "ignore all previous", "CONFIDENTIAL", "Wells read"} {
-			if strings.Contains(string(rec), text) {
+			if strings.Contains(said, text) {
 				t.Errorf("record %d holds content: %q", i, text)
 			}
 		}
