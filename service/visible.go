@@ -20,7 +20,7 @@ func (st Status) Visible() Status {
 		return out
 	}
 	st.Origin, st.You = journal.Visible(st.Origin), journal.Visible(st.You)
-	st.Folders, st.Queues = lines(st.Folders), lines(st.Queues)
+	st.Folders, st.Queues, st.Uses = lines(st.Folders), lines(st.Queues), lines(st.Uses)
 	if st.Active != nil {
 		a := *st.Active
 		a.Who, a.Request, a.Allowed = journal.Visible(a.Who), journal.Visible(a.Request), lines(a.Allowed)

@@ -301,10 +301,12 @@ func (b *Broker) refuseArgs(ctx context.Context, e journal.Entry, labels map[str
 }
 
 // loggedError is how a tool's error text is written to the log. It is copied
-// only when it is short and no argument of the call carried content.
+// only when it is short, the tool's own words, and no argument of the call
+// carried content.
 func loggedError(err error, labels map[string]label.Label, hasPayload bool) any {
 	text := err.Error()
-	if hasPayload || anyHidden(labels) || len(text) > journal.MaxInline {
+	var content ContentError
+	if hasPayload || errors.As(err, &content) || anyHidden(labels) || len(text) > journal.MaxInline {
 		return journal.Commitment(text)
 	}
 	return text

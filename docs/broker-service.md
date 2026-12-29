@@ -127,6 +127,7 @@ Then edit `/var/lib/trustcore/config.json`:
 | `origin` | The log's name. Must match the key. |
 | `folders` | Directories agents can be granted. `name` is what agents and grants use; the real path is never shown to an agent or written to the log. `write: false` means nothing is ever written there, whatever a grant says. |
 | `queues` | Directories that stand for a way out of the machine. |
+| `connectors` | Optional, Linux only. Programs that let an agent use other systems, each in a sandbox. See [connectors.md](connectors.md). |
 | `people_group` | The group whose members may grant, approve, decline and end. Without it, only the service's own account can. |
 | `agent_group` | The group whose members may make MCP calls through `trustcore-broker mcp-stdio`. Without it, only the service's own account can. |
 | `listen` | Optional. A loopback address such as `127.0.0.1:8765` to serve MCP over HTTP. Other addresses are refused. |
@@ -188,7 +189,7 @@ trustcore-broker end
 ```
 
 `--read` and `--write` take a folder name or a path inside one. `--export`
-takes a queue name. `--for` is in minutes, 60 by default and at most a day.
+takes a queue name. `--use` opens a [connector](connectors.md). `--for` is in minutes, 60 by default and at most a day.
 An agent that should export a file it wrote needs to read that folder too: an
 export is also a read of the file.
 
@@ -260,7 +261,10 @@ The service offers six MCP tools:
 | `read_file` | Reads a text file of up to 256 KiB. |
 | `write_file` | Writes a text file of up to 1 MiB in a writable folder. |
 | `export_file` | Asks to copy a file to an outbound queue. Always waits for a person. |
-| `approval_status` | Says whether a person has answered. |
+| `approval_status` | Says whether a person has answered, and what came of it. |
+
+Each verb of a configured [connector](connectors.md) is one more tool, such as
+`tickets_lookup`.
 
 There are two ways in. Both carry the same protocol.
 
@@ -334,10 +338,10 @@ Where it does not work, or does not help:
   those. Nearly every client supports it.
 - **Agent software that keeps its own tools switched on.** See the note at the end of this
   section. This is the one that matters most.
-- **Actions other than files.** The service has three kinds of action: read,
-  write, and export a file. Email, databases, web requests and product-specific
-  systems each need a tool written for them, the way
-  [`hosttools`](../hosttools) is. The broker and the log do not change.
+- **Actions other than files, without a connector for them.** The service
+  itself has three kinds of action: read, write, and export a file. Email,
+  databases, web requests and product-specific systems each need a
+  [connector](connectors.md), and none is included yet.
 
 **Turn off the agent software's own file and network tools.** The service
 controls what goes through it. If the same agent also has a built-in web

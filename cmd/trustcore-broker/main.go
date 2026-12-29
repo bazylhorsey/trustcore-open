@@ -38,6 +38,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bazylhorsey/trustcore-open/connector"
 	"github.com/bazylhorsey/trustcore-open/journal"
 	"github.com/bazylhorsey/trustcore-open/service"
 )
@@ -54,6 +55,8 @@ People
                          --read NAME[/PATH]   may list and read (repeatable)
                          --write NAME[/PATH]  may write (repeatable)
                          --export QUEUE       may ask to export to this queue (repeatable)
+                         --use NAME[/PATH]:VERB[,VERB]
+                                              may use a connector this way (repeatable)
                          --for MINUTES        how long (default 60, at most 1440)
                          --why "TEXT"         what it is for, in your words
   pending              what is waiting for a person
@@ -76,6 +79,7 @@ func (l *list) String() string     { return strings.Join(*l, ",") }
 func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 
 func main() {
+	connector.Reexec() // when this copy was started to hold a connector, it goes no further
 	if len(os.Args) < 2 || os.Args[1] == "-h" || os.Args[1] == "--help" || os.Args[1] == "help" {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -102,10 +106,11 @@ func run(cmd string, args []string) error {
 	}
 	dir := fs.String("dir", def, "state directory")
 	origin := fs.String("origin", "", "name of this machine's log")
-	var read, write, export list
+	var read, write, export, use list
 	fs.Var(&read, "read", "folder or path the agent may list and read")
 	fs.Var(&write, "write", "folder or path the agent may write")
 	fs.Var(&export, "export", "queue the agent may ask to export to")
+	fs.Var(&use, "use", "connector and what the agent may do with it")
 	minutes := fs.Int("for", 60, "minutes the grant lasts")
 	why := fs.String("why", "", "what the grant is for")
 	port := fs.Int("port", 0, "local port for the approval screen")
@@ -145,6 +150,9 @@ func run(cmd string, args []string) error {
 		st := s.Status()
 		fmt.Printf("trustcore-broker %s serving the log %s\n", st.Version, st.Origin)
 		fmt.Printf("  folders: %s\n  queues:  %s\n", orNone(st.Folders), orNone(st.Queues))
+		for _, c := range st.Uses {
+			fmt.Printf("  connector %s\n", c)
+		}
 		fmt.Printf("  people:  %s\n  agents:  %s\n", filepath.Join(*dir, service.SocketFile), filepath.Join(*dir, service.AgentSocketFile))
 		if st.Listen != "" {
 			fmt.Printf("  MCP:     http://%s/mcp (token in %s), or \"trustcore-broker mcp-stdio\"\n", st.Listen, service.TokenFile)
@@ -167,6 +175,9 @@ func run(cmd string, args []string) error {
 		if cmd == "status" {
 			fmt.Printf("Log      %s (trustcore-broker %s)\n", st.Origin, st.Version)
 			fmt.Printf("Folders  %s\nQueues   %s\n", orNone(st.Folders), orNone(st.Queues))
+			for _, c := range st.Uses {
+				fmt.Printf("Connector %s\n", c)
+			}
 			if st.Active == nil {
 				fmt.Println("Grant    none. Nothing is open to an agent.")
 			} else {
@@ -186,7 +197,7 @@ func run(cmd string, args []string) error {
 			for _, f := range p.Fields {
 				// A value with more than one line is set apart, so that no
 				// line of it can pass for another field.
-				fmt.Printf("      %-8s %s\n", f.Label, strings.ReplaceAll(f.Value, "\n", "\n               | "))
+				fmt.Printf("      %-12s %s\n", f.Label, strings.ReplaceAll(f.Value, "\n", "\n                   | "))
 			}
 			fmt.Printf("    Why it is asking: %s\n", p.Why)
 			fmt.Printf("    trustcore-broker approve %s    or    trustcore-broker decline %s\n", p.ID, p.ID)
@@ -195,7 +206,7 @@ func run(cmd string, args []string) error {
 
 	case "grant":
 		var a service.Active
-		g := service.Grant{Request: *why, Read: read, Write: write, Export: export, Minutes: *minutes}
+		g := service.Grant{Request: *why, Read: read, Write: write, Export: export, Use: use, Minutes: *minutes}
 		if err := client.Do(ctx, "POST", "/grant", g, &a); err != nil {
 			return err
 		}
@@ -203,7 +214,7 @@ func run(cmd string, args []string) error {
 		for _, line := range a.Allowed {
 			fmt.Printf("  %s\n", line)
 		}
-		fmt.Println("Anything it asks to export will wait for \"trustcore-broker approve\".")
+		fmt.Println("Anything that leaves the machine will wait for \"trustcore-broker approve\".")
 		return nil
 
 	case "approve", "decline":

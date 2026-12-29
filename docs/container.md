@@ -146,6 +146,12 @@ own. Use stdio as above, or run this container in the network of the one your
 agent software runs in, as [ollama.md](ollama.md) does. On Linux, `network_mode: host` with `listen` set
 makes the listener reachable on the host's loopback instead.
 
+**Connectors need more than the Compose file gives.** They need a network to
+connect anything to, and the image has no Python or other language to run one
+in. Build your own image on top of this one, add the program, and replace
+`network_mode: none`. The sandbox needs nothing special: it works without
+capabilities, under Docker's default seccomp profile.
+
 **The key is a file in a volume.** `key_command` works in the container, but
 the image contains no tools for unsealing a key. Build your own image on top
 of this one if you need them.

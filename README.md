@@ -162,6 +162,12 @@ from the command line and an agent calling it over MCP:
 sh examples/service/try.sh
 ```
 
+To see an agent use another system through a sandboxed connector, on Linux:
+
+```sh
+sh examples/connector/try.sh
+```
+
 There is also a set of 30 scripted attacks, each run against the real broker:
 
 ```sh
@@ -222,6 +228,7 @@ change what the reader says. It cannot hand the planner instructions.
 | [`injection`](injection) | The attack test set, as data, and the harness that runs it. |
 | [`simoffice`](simoffice) | A pretend office for tests and demonstrations. |
 | [`hosttools`](hosttools) | Two real tools: files in folders an administrator named, and export to an outbound queue. |
+| [`connector`](connector) | Runs programs that reach other systems, each held in a sandbox to what an administrator declared. Linux only. |
 | [`service`](service) | The broker as a long-running service: grants and approvals over a local socket, agent calls over MCP. |
 | [`screen`](screen) | The approval screen: a page in a person's own browser, over the same socket as the commands. |
 | [`cmd/trustcore-verify`](cmd/trustcore-verify) | The verifier. |
@@ -232,6 +239,7 @@ Documentation:
 - [Threat model](docs/threat-model.md): what is protected, against whom, and what is not.
 - [The broker service](docs/broker-service.md): install it, connect agent software, and what it does not protect.
 - [With Ollama and Open WebUI](docs/ollama.md): add it to a setup you already have.
+- [Connectors](docs/connectors.md): let an agent use another system through a program you do not have to trust.
 - [The container image](docs/container.md): try it, check a log, or run the service with Docker.
 - [Architecture](docs/architecture.md): how a call moves through the broker, and how to write a tool.
 - [The activity log](docs/activity-log.md): the record format, and what the verifier checks.
@@ -272,8 +280,10 @@ Everything else (tokens, labels, policy, the broker) is the Go standard library.
 Read this before relying on anything.
 
 - **It is a library, a verifier and a small service, not a product.** There is
-  no model and no installer here. The tools in `simoffice`
-  are pretend. The two in `hosttools` are real and deliberately few.
+  no model and no installer here. The tools in `simoffice` are pretend. The
+  two in `hosttools` are real and deliberately few. Reaching any other system
+  takes a [connector](docs/connectors.md), and none for a real product is
+  included.
 - **The service works with ordinary agent software, and that has a cost.** One
   model both reads content and chooses the next action, so the reader and
   planner split that the library is built around is not in force there.
@@ -296,8 +306,9 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned, roughly in order: connectors that run in their own sandbox; working state that survives a restart; witnesses that countersign checkpoints; office rules
-in a policy language; and the first hardware validation of attested boot.
+Planned, roughly in order: working state that survives a restart; witnesses
+that countersign checkpoints; office rules in a policy language; and the first
+hardware validation of attested boot.
 
 ## This repository and the product
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	trustcore "github.com/bazylhorsey/trustcore-open"
@@ -72,8 +73,8 @@ var mcpTools = []mcpTool{
 	{"export_file", "Ask to copy a file to an outbound queue, which takes it off this machine. It never happens at once: " +
 		"a person is shown the file's name, size and SHA-256 and approves or declines. The answer gives an approval id.",
 		object([]string{"file", "to"}, map[string]string{"file": pathHelp, "to": "The name of an outbound queue."})},
-	{"approval_status", "Say whether a person has answered a request that was waiting for approval.",
-		object([]string{"id"}, map[string]string{"id": "The approval id that export_file returned."})},
+	{"approval_status", "Say whether a person has answered a request that was waiting for approval, and what came of it.",
+		object([]string{"id"}, map[string]string{"id": "The approval id that the request returned."})},
 }
 
 // HandleMCP answers one JSON-RPC message. It returns nil when the message
@@ -114,7 +115,7 @@ func (s *Service) HandleMCP(ctx context.Context, message []byte) []byte {
 	case "ping":
 		res.Result = map[string]any{}
 	case "tools/list":
-		res.Result = map[string]any{"tools": mcpTools}
+		res.Result = map[string]any{"tools": append(slices.Clone(mcpTools), s.connectorTools()...)}
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -239,7 +240,22 @@ func (s *Service) tool(ctx context.Context, name string, args map[string]any) (t
 		if !ok {
 			return "There is no request with that id. If the grant ended, anything still waiting was cancelled.", false, true
 		}
-		return strings.ToUpper(how[:1]) + how[1:] + ".", false, true
+		text := strings.ToUpper(how.how[:1]) + how.how[1:] + "."
+		if how.text != "" {
+			text += " It returned:\n\n" + how.text
+		}
+		return text, false, true
 	}
-	return "", false, false
+
+	o, answer, known := s.useConnector(ctx, name, args)
+	switch {
+	case !known:
+		return "", false, false
+	case o.Status == broker.Pending:
+		return "Waiting for a person to approve. Nothing has happened yet. Approval id: " + o.Approval +
+			"\nTell the person a request is waiting. Ask approval_status later to learn the answer.", false, true
+	case o.OK():
+		return answer, false, true
+	}
+	return refused(o)
 }

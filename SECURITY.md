@@ -40,6 +40,8 @@ Anything that makes one of these statements false:
 - A value that came from content never decides where something goes.
 - Nothing leaves the office until a named person has approved that exact
   action, and what runs is what they were shown.
+- A connector reaches only the files and addresses its declaration gives it,
+  and only a verb declared as a send reaches an address outside the office.
 - A token cannot be forged or widened, and stops working when its task ends.
 - A sealed handle opens only for the task it was given to. What the broker
   returns for an agent carries content only as handles, and a reader's report

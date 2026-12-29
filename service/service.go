@@ -32,6 +32,7 @@ import (
 
 	trustcore "github.com/bazylhorsey/trustcore-open"
 	"github.com/bazylhorsey/trustcore-open/broker"
+	"github.com/bazylhorsey/trustcore-open/connector"
 	"github.com/bazylhorsey/trustcore-open/egress"
 	"github.com/bazylhorsey/trustcore-open/hosttools"
 	"github.com/bazylhorsey/trustcore-open/journal"
@@ -61,6 +62,10 @@ type Config struct {
 	// Folders agents can be granted access to, and outbound queues.
 	Folders []hosttools.Folder `json:"folders"`
 	Queues  []hosttools.Queue  `json:"queues"`
+
+	// Connectors are programs that reach other systems for the agent, each
+	// in a sandbox. Linux only.
+	Connectors []connector.Config `json:"connectors,omitempty"`
 
 	// Listen is the local address MCP is served on, for example
 	// "127.0.0.1:8765". Empty means no network listener: agent software
@@ -113,6 +118,7 @@ type Grant struct {
 	Read    []string `json:"read"`    // folders, or paths inside folders, the agent may list and read
 	Write   []string `json:"write"`   // the same, for writing
 	Export  []string `json:"export"`  // queues the agent may ask to export to
+	Use     []string `json:"use"`     // connectors, as NAME[/PATH]:VERB[,VERB]
 	Minutes int      `json:"minutes"` // how long; default 60, at most a day
 }
 
@@ -124,6 +130,7 @@ type Status struct {
 	Listen  string    `json:"listen,omitempty"`
 	Folders []string  `json:"folders"`
 	Queues  []string  `json:"queues"`
+	Uses    []string  `json:"connectors,omitempty"` // each connector and what it can be asked to do
 	Active  *Active   `json:"active,omitempty"`
 	Pending []Waiting `json:"pending"`
 }
@@ -167,6 +174,12 @@ type active struct {
 	timer                     *time.Timer
 }
 
+// settled is what became of an action that waited for a person.
+type settled struct {
+	how  string
+	text string // what it returned, if it ran and returned something
+}
+
 // Service is a running broker with its log.
 type Service struct {
 	dir   string
@@ -175,9 +188,11 @@ type Service struct {
 	store *logstore.Store
 	b     *broker.Broker
 
+	connectors []*connector.Connector
+
 	mu      sync.Mutex
 	cur     *active
-	settled map[string]string // approval id -> how it ended, for the agent to ask about
+	settled map[string]settled // by approval id: how it ended, for the agent to ask about
 }
 
 // Open starts the service on the state directory dir.
@@ -197,16 +212,20 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 	if cfg.Model != "" {
 		release.Model = &receipt.Model{Name: cfg.Model}
 	}
+	var manifest *egress.Manifest
 	if cfg.EgressManifest != "" {
 		data, err := os.ReadFile(cfg.EgressManifest)
 		if err != nil {
 			return nil, err
 		}
-		m, err := egress.Parse(data)
-		if err != nil {
+		if manifest, err = egress.Parse(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", cfg.EgressManifest, err)
 		}
-		release.Egress = m.Digest()
+		release.Egress = manifest.Digest()
+	}
+	connectors, err := openConnectors(ctx, dir, cfg, manifest)
+	if err != nil {
+		return nil, err
 	}
 	host, err := hosttools.Open(cfg.Folders, cfg.Queues)
 	if err != nil {
@@ -222,13 +241,17 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 		host.Close()
 		return nil, err
 	}
-	b, err := broker.New(ctx, broker.Config{Log: store, Origin: store.Origin(), Tools: host.Tools(), Release: release})
+	tools := host.Tools()
+	for _, c := range connectors {
+		tools = append(tools, c)
+	}
+	b, err := broker.New(ctx, broker.Config{Log: store, Origin: store.Origin(), Tools: tools, Release: release})
 	if err != nil {
 		store.Close(ctx)
 		host.Close()
 		return nil, err
 	}
-	return &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, settled: map[string]string{}}, nil
+	return &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, settled: map[string]settled{}}, nil
 }
 
 // Close ends the active grant, writes its receipt and closes the log.
@@ -291,8 +314,15 @@ func (s *Service) scopes(g Grant) ([]token.Scope, error) {
 		}
 		out = append(out, token.NewScope("transfer:"+q, []string{"export"}, false, nil))
 	}
+	for _, u := range g.Use {
+		scope, err := s.useScope(u)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, scope)
+	}
 	if len(out) == 0 {
-		return nil, errors.New("the grant allows nothing; name at least one folder to read")
+		return nil, errNothingGranted
 	}
 	return out, nil
 }
@@ -337,7 +367,7 @@ func (s *Service) Grant(ctx context.Context, who string, g Grant) (Active, error
 		_, _ = s.endTask(context.Background(), task, "The grant's time ran out")
 	})
 	s.cur = a
-	s.settled = map[string]string{} // answers from an earlier grant are of no use to this one
+	s.settled = map[string]settled{} // answers from an earlier grant are of no use to this one
 	return a.describe(), nil
 }
 
@@ -384,7 +414,7 @@ func (s *Service) endTask(ctx context.Context, task, reason string) (Ended, erro
 // Status reports what is configured, what is granted and what is waiting.
 func (s *Service) Status() Status {
 	st := Status{Origin: s.cfg.Origin, Version: trustcore.Version, Listen: s.cfg.Listen,
-		Queues: s.host.Queues(), Folders: []string{}, Pending: []Waiting{}}
+		Queues: s.host.Queues(), Uses: s.describeConnectors(), Folders: []string{}, Pending: []Waiting{}}
 	for _, f := range s.host.Folders() {
 		name := f.Name
 		if !f.Write {
@@ -427,11 +457,17 @@ func (s *Service) settle(id string, o broker.Outcome, how string) {
 	defer s.mu.Unlock()
 	switch o.Status {
 	case broker.Executed:
-		s.settled[id] = how + "; it ran"
+		var text string
+		if s.cur != nil {
+			text, _ = s.open(s.cur.task, o)["text"].(string)
+		}
+		s.settled[id] = settled{how: how + "; it ran", text: text}
 	case broker.Declined:
-		s.settled[id] = how + "; nothing happened"
+		s.settled[id] = settled{how: how + "; nothing happened"}
+	case broker.Failed:
+		s.settled[id] = settled{how: how + "; it did not go through: " + o.Reason}
 	default:
-		s.settled[id] = how + "; it did not run: " + o.Reason
+		s.settled[id] = settled{how: how + "; it did not run: " + o.Reason}
 	}
 }
 
@@ -450,15 +486,20 @@ func (s *Service) call(ctx context.Context, tool, verb string, args map[string]a
 			Reason: "no person has opened this machine to an agent; someone must run \"trustcore-broker grant\" first"}, nil
 	}
 	o := s.b.Call(ctx, cur.token, journal.Planner, tool, verb, args)
+	return o, s.open(cur.task, o)
+}
+
+// open takes out the content behind the handles in an outcome.
+func (s *Service) open(task string, o broker.Outcome) map[string]any {
 	content := map[string]any{}
 	if handles, ok := o.Output["handles"].(map[string]any); ok {
 		for name, h := range handles {
 			if ref, ok := label.AsRef(h); ok {
-				if v, err := s.b.Handles().Take(cur.task, ref.Handle); err == nil {
+				if v, err := s.b.Handles().Take(task, ref.Handle); err == nil {
 					content[name] = v.Value
 				}
 			}
 		}
 	}
-	return o, content
+	return content
 }

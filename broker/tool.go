@@ -93,6 +93,13 @@ type Result struct {
 	Outputs []receipt.Source
 }
 
+// ContentError is an error whose text came from outside the box's own
+// software: what another system answered, what a connector printed. A person
+// is shown it. The log keeps a digest of it and not the text.
+type ContentError string
+
+func (e ContentError) Error() string { return string(e) }
+
 // Tool is something agents can act through: mail, files, a document store.
 // Tools are ordinary reviewed code. They are the only place where actions
 // actually happen, and the broker is the only caller.

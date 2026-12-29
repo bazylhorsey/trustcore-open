@@ -15,7 +15,9 @@ use.
 
 **Tools** are how anything actually happens: mail, files, a calendar, a
 document store. They are ordinary reviewed code. The broker is their only
-caller.
+caller. A **connector** is a tool whose work is done by a separate program in
+a sandbox, so the program does not have to be trusted. See
+[connectors.md](connectors.md).
 
 **Two kinds of agent** sit on the other side of the broker:
 
@@ -253,6 +255,9 @@ The broker depends on a tool being honest about itself. The checklist:
   know or arguments it cannot use.
 
 `simoffice/simoffice.go` follows all of these and is the place to copy from.
+
+If the code that does the work is not yours to review, or is not Go, make it a
+[connector](connectors.md) instead. Then none of this rests on the program.
 
 ## Direct actions
 

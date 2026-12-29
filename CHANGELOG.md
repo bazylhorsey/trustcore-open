@@ -29,6 +29,21 @@ No rule or format changed.
   was opened, when each request was made and whether it can be undone.
   `/approve` and `/decline` also return the log record of the outcome.
 
+### Connectors
+
+- `connector`: lets an agent use another system through a separate program, in
+  any language. An administrator declares what each verb does. The program
+  runs once per call in a sandbox (Landlock and seccomp) that holds it to the
+  declaration: a read cannot write or reach outside, and only a send, which
+  waits for a person, can reach an outside address. Needs Linux 6.2 or newer.
+- The service: `connectors` in the configuration, `grant --use`, and one MCP
+  tool for each verb. `approval_status` also returns what an approved call
+  gave back.
+- `broker.ContentError`: an error whose text came from somewhere else. The log
+  keeps a digest of it.
+- `examples/connector`: a connector in Python, including one verb that tries
+  to escape. `docs/connectors.md` says what the sandbox does not do.
+
 ### Corrected
 
 - The documentation said the verifier shares no code with the software that

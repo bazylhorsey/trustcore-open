@@ -38,7 +38,10 @@ type box struct {
 }
 
 // start sets up a state directory and a small machine, and runs the service.
-func start(t *testing.T) *box {
+func start(t *testing.T) *box { return startWith(t, nil) }
+
+// startWith is start with a change to the configuration.
+func startWith(t *testing.T, change func(*box, *Config)) *box {
 	t.Helper()
 	// A socket's path must be short, and a test's own temporary directory
 	// can be long on macOS.
@@ -73,6 +76,9 @@ func start(t *testing.T) *box {
 			{Name: "results", Path: filepath.Join(b.data, "results"), Write: true},
 			{Name: "compounds", Path: filepath.Join(b.data, "compounds")}},
 		Queues: []hosttools.Queue{{Name: "qa-review", Path: filepath.Join(b.data, "out")}}}
+	if change != nil {
+		change(b, &cfg)
+	}
 	text, _ := json.Marshal(cfg)
 	if err := os.WriteFile(filepath.Join(b.dir, ConfigFile), text, 0o600); err != nil {
 		t.Fatal(err)

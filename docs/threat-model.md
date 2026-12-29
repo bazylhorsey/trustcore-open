@@ -48,7 +48,9 @@ that means in practice.
 - A box that was dishonest from the start: different software than this, or a
   signing key that has been copied off it.
 - A person who approves something they should not have.
-- A tool (a connector to mail, files and so on) that misdescribes what it does.
+- A tool written in Go, and so part of the broker's own process, that
+  misdescribes what it does. A [connector](connectors.md), which is a separate
+  program, is in scope: see [Tools are trusted, connectors are not](#tools-are-trusted-connectors-are-not).
 - Traffic that leaves the box without going through the broker at all.
 - Keeping the assistant available. An attacker who can make it useless, by
   flooding it or by making every request need approval, is not stopped.
@@ -245,9 +247,10 @@ task's records. That is still the box's own account of events.
 Today the "software" and "model" lines on a receipt are what the box reported
 about itself.
 
-## Tools are trusted
+## Tools are trusted, connectors are not
 
-A tool is ordinary code that someone reviewed. The broker relies on each tool
+A tool is ordinary Go code that someone reviewed and that runs inside the
+broker. The broker relies on each tool
 to say honestly what a call touches and whether it sends. A tool that
 describes an upload as a local write defeats rule 3 for that verb.
 
@@ -258,11 +261,29 @@ content. It cannot detect a tool that lies. The tools in `simoffice` are
 pretend, and are there as the reference for how a real one should behave.
 [architecture.md](architecture.md) has the checklist.
 
+A [connector](connectors.md) is a separate program, and the broker assumes it
+may be hostile. What a call does comes from an administrator's declaration,
+and a sandbox holds the program to it:
+
+- A verb declared as a read cannot change a file or reach an outside address.
+  One declared as a write cannot reach an outside address. Only a send can,
+  and a send waits for a person.
+- It cannot open the signing key, the log, the control socket or a document
+  that was not listed for it, and nothing it starts outlives its call.
+- What it returns is content, including its error messages.
+
+What is left is this. When a person approves a send, the connector can send
+anything it is able to read, to an address on its list, whatever the person
+was shown. It can lie about what another system told it. The administrator who
+writes the declaration is trusted, and so is the kernel that enforces it.
+[connectors.md](connectors.md#what-it-does-not-do) has the full list.
+
 ## The network
 
 The broker governs what the assistant does through tools. It does not govern
 packets. A process on the box that opens its own connection never meets the
-broker.
+broker. A connector is the exception: it cannot open one, and is handed the
+connections its declaration allows.
 
 The [egress manifest](egress-manifest.md) is the published list of every
 place a box may connect to. This release defines the format and checks a
