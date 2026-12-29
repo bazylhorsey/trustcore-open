@@ -2,6 +2,8 @@
 /trustcore-verify
 /trustcore-verify.exe
 /trustcore-broker
+/trustcore-witness
+/trustcore-witness.exe
 /dist/
 
 # What the examples write

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	trustcore "github.com/bazylhorsey/trustcore-open"
+	"github.com/bazylhorsey/trustcore-open/audit"
 	"github.com/bazylhorsey/trustcore-open/broker"
 	"github.com/bazylhorsey/trustcore-open/connector"
 	"github.com/bazylhorsey/trustcore-open/egress"
@@ -98,6 +99,11 @@ type Config struct {
 	// EgressManifest is the path of this machine's egress manifest, if it
 	// has one. Its digest is copied onto receipts.
 	EgressManifest string `json:"egress_manifest,omitempty"`
+
+	// Witnesses is the path of a witness policy, if this machine has its log
+	// countersigned from outside. See docs/witnesses.md. It is the only
+	// thing that makes the service itself connect to anywhere.
+	Witnesses string `json:"witnesses,omitempty"`
 }
 
 // LoadConfig reads and checks config.json in dir.
@@ -137,6 +143,7 @@ type Status struct {
 	Folders []string  `json:"folders"`
 	Queues  []string  `json:"queues"`
 	Uses    []string  `json:"connectors,omitempty"` // each connector and what it can be asked to do
+	Witness *Witness  `json:"witness,omitempty"`    // set when the log is countersigned from outside
 	Active  *Active   `json:"active,omitempty"`
 	Pending []Waiting `json:"pending"`
 }
@@ -160,6 +167,12 @@ type Waiting struct {
 	Undo   bool           `json:"reversible"` // whether it can be taken back afterwards
 }
 
+// Witness describes how the log stands with those who countersign it.
+type Witness struct {
+	Enough bool     `json:"enough"` // the newest checkpoint carries the countersignatures the policy asks for
+	Lines  []string `json:"lines"`  // one per witness, in plain words
+}
+
 // Answer is what approving or declining a waiting action returns.
 type Answer struct {
 	Status string `json:"status"`          // executed, declined, denied or failed
@@ -170,7 +183,8 @@ type Answer struct {
 // Ended is what ending a grant returns.
 type Ended struct {
 	Task    string `json:"task"`
-	Receipt string `json:"receipt"` // path of the receipt file
+	Receipt string `json:"receipt"`           // path of the receipt file
+	Missing string `json:"missing,omitempty"` // what the receipt lacks that a later one could have, in plain words
 }
 
 type active struct {
@@ -195,6 +209,7 @@ type Service struct {
 	b     *broker.Broker
 
 	connectors []*connector.Connector
+	witnesses  *audit.Witnesses // nil when nobody countersigns the log
 
 	mu      sync.Mutex
 	cur     *active
@@ -229,6 +244,10 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 		}
 		release.Egress = manifest.Digest()
 	}
+	witnesses, policy, err := loadWitnesses(cfg, manifest)
+	if err != nil {
+		return nil, err
+	}
 	connectors, err := openConnectors(ctx, dir, cfg, manifest)
 	if err != nil {
 		return nil, err
@@ -242,7 +261,7 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 		return nil, err
 	}
 	logstore.SetLibraryLogOutput(io.Discard)
-	store, err := logstore.Open(ctx, filepath.Join(dir, LogDir), key, logstore.Options{})
+	store, err := logstore.Open(ctx, filepath.Join(dir, LogDir), key, logstore.Options{Witnesses: policy})
 	if err != nil {
 		host.Close()
 		return nil, err
@@ -270,7 +289,7 @@ func Open(ctx context.Context, dir string) (*Service, error) {
 	if err != nil {
 		return fail(err)
 	}
-	s := &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, settled: map[string]settled{}}
+	s := &Service{dir: dir, cfg: cfg, host: host, store: store, b: b, connectors: connectors, witnesses: witnesses, settled: map[string]settled{}}
 	for _, r := range b.Resumed() {
 		s.pickUp(ctx, r)
 	}
@@ -459,6 +478,10 @@ func (s *Service) endTask(ctx context.Context, task, reason string) (Ended, erro
 	if err != nil {
 		return Ended{}, err
 	}
+	return s.writeReceipt(ctx, task, index)
+}
+
+func (s *Service) writeReceipt(ctx context.Context, task string, index uint64) (Ended, error) {
 	rc, err := s.store.Receipt(ctx, index)
 	if err != nil {
 		return Ended{}, err
@@ -467,13 +490,45 @@ func (s *Service) endTask(ctx context.Context, task, reason string) (Ended, erro
 	if err := os.WriteFile(path, rc.Marshal(), 0o640); err != nil {
 		return Ended{}, err
 	}
-	return Ended{Task: task, Receipt: path}, nil
+	e := Ended{Task: task, Receipt: path}
+	if s.witnesses != nil {
+		signed, err := rc.Checkpoint()
+		if err == nil {
+			_, err = s.witnesses.Check(signed)
+		}
+		if err != nil {
+			e.Missing = "The receipt is not countersigned: " + strings.Join(s.witness().Lines, "; ") +
+				". Once it is, \"trustcore-broker receipt " + task + "\" writes the receipt again with the countersignature."
+		}
+	}
+	return e, nil
+}
+
+// Receipt writes the receipt of a task that has ended again, with a proof
+// against the log as it is now. The statement in it stays the same.
+func (s *Service) Receipt(ctx context.Context, task string) (Ended, error) {
+	if task != filepath.Base(task) || strings.HasPrefix(task, ".") {
+		return Ended{}, errors.New("that is not a task's id")
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, ReceiptDir, task+".txt"))
+	if err != nil {
+		return Ended{}, fmt.Errorf("there is no receipt for a task called %s", task)
+	}
+	old, err := receipt.Parse(data)
+	if err != nil {
+		return Ended{}, err
+	}
+	index, err := old.Index()
+	if err != nil {
+		return Ended{}, err
+	}
+	return s.writeReceipt(ctx, task, index)
 }
 
 // Status reports what is configured, what is granted and what is waiting.
 func (s *Service) Status() Status {
 	st := Status{Origin: s.cfg.Origin, Version: trustcore.Version, Listen: s.cfg.Listen,
-		Queues: s.host.Queues(), Uses: s.describeConnectors(), Folders: []string{}, Pending: []Waiting{}}
+		Queues: s.host.Queues(), Uses: s.describeConnectors(), Witness: s.witness(), Folders: []string{}, Pending: []Waiting{}}
 	for _, f := range s.host.Folders() {
 		name := f.Name
 		if !f.Write {

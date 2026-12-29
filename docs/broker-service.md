@@ -136,6 +136,7 @@ Then edit `/var/lib/trustcore/config.json`:
 | `key_command` | Optional. A command that prints the private key, instead of `signing.key`. See [The signing key](#the-signing-key). |
 | `model` | Optional. Written on receipts as given. The service cannot check it. |
 | `egress_manifest` | Optional. Path of the machine's [egress manifest](egress-manifest.md). Its digest is written on receipts. |
+| `witnesses` | Optional. Path of a file that says who countersigns this machine's log and where to reach them. See [witnesses.md](witnesses.md). Without it the service itself connects to nothing. |
 
 An unknown setting stops the service from starting.
 
@@ -280,7 +281,9 @@ with a key derived from the signing key, and tied to the log. Someone who can
 write to the disk but does not have the key cannot change it or pair it with
 another log. They can put the whole state directory back to an earlier
 moment, which brings back a grant that was active then, if its time has not
-run out. A checkpoint kept somewhere else shows that this happened.
+run out. With a [witness](witnesses.md) that can be reached it does not: the
+service asks it first, and picks nothing up if it knows a later state of the
+log. Without one, a checkpoint kept somewhere else shows that this happened.
 
 To end a grant before planned maintenance, run `trustcore-broker end` first.
 
@@ -389,6 +392,9 @@ trustcore-verify log /var/lib/trustcore/log --key box.pub
 trustcore-verify records /var/lib/trustcore/log --key box.pub
 trustcore-verify receipt receipts/task_08e71a8d7edd55c0.txt --key box.pub --log /var/lib/trustcore/log
 ```
+
+To find out whether the log you are shown is the only one there is, have it
+[countersigned](witnesses.md) and add `--witness`.
 
 The log can be checked while the service runs. To check it somewhere else,
 copy the `log` directory and `box.pub`. The verifier needs nothing more, and

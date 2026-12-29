@@ -51,6 +51,7 @@ const usage = `trustcore-verify checks what a box says about itself, using only 
         --remember <file>  Remember the log's state in a file you keep away from
                            the box. If the file already exists, first check that
                            nothing was changed or removed since it was written.
+        --witness <key>    Also insist that this witness countersigned the log.
         --json             Print the result as JSON.
 
   trustcore-verify records <log directory> --key <public key>
@@ -63,6 +64,8 @@ const usage = `trustcore-verify checks what a box says about itself, using only 
   trustcore-verify receipt <receipt file> --key <public key>
       Check one receipt.
         --log <directory>  Also check the receipt against the log itself.
+        --witness <key>    Also insist that this witness countersigned the receipt,
+                           and the log too if one is given.
         --json
 
   trustcore-verify egress <manifest file>
@@ -73,6 +76,8 @@ const usage = `trustcore-verify checks what a box says about itself, using only 
   trustcore-verify version
 
 --key takes the public key itself, or the path of a file that holds it.
+--witness does too, and can be repeated. It also takes a file with a witness
+policy, for something like "any two of these three".
 
 Exit status: 0 everything checked out, 1 something did not, 2 the command
 could not run (a missing file, a bad option).
@@ -255,7 +260,9 @@ type logResult struct {
 	Refused    int `json:"refused"`
 	Unknown    int `json:"unknown_records"`
 
-	History  *history  `json:"history,omitempty"`
+	History       *history       `json:"history,omitempty"`
+	Countersigned *countersigned `json:"countersigned,omitempty"`
+
 	Problems []finding `json:"problems"`
 	Warnings []finding `json:"warnings"`
 }
@@ -272,6 +279,8 @@ func cmdLog(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("log", flag.ContinueOnError)
 	key := fs.String("key", "", "")
 	remember := fs.String("remember", "", "")
+	var insist witnesses
+	fs.Var(&insist, "witness", "")
 	asJSON := fs.Bool("json", false, "")
 	rest, err := parse(fs, args)
 	if err != nil {
@@ -295,7 +304,7 @@ func cmdLog(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	res := logResult{Log: origin, Key: keyName(vkey), Problems: []finding{}, Warnings: []finding{}}
 	finish := func() int {
-		res.OK = res.Failure == "" && len(res.Problems) == 0 && (res.History == nil || res.History.Problem == "")
+		res.OK = res.Failure == "" && len(res.Problems) == 0 && (res.History == nil || res.History.Problem == "") && !res.Countersigned.bad()
 		if *asJSON {
 			printJSON(stdout, res)
 		} else {
@@ -312,6 +321,7 @@ func cmdLog(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		res.Failure = plain(err)
 		return finish()
 	}
+	res.Countersigned = insist.check(l.Signed, policy)
 	rep, err := l.Check(ctx)
 	if err != nil {
 		res.Failure = plain(err)
@@ -364,6 +374,7 @@ func printLog(w io.Writer, r logResult) {
 		return
 	}
 	fmt.Fprintf(w, "Signature     valid, made with the key you supplied (%s)\n", r.Key)
+	r.Countersigned.print(w)
 	fmt.Fprintf(w, "Contains      %s, every one matching the signed checkpoint\n", plural(r.Records, "record", "records"))
 	if r.First != "" {
 		fmt.Fprintf(w, "Covers        %s to %s, by the box's clock\n", when(r.First), when(r.Last))
@@ -450,13 +461,16 @@ type receiptResult struct {
 	Approvals []receipt.Approval `json:"approvals,omitempty"`
 	Entries   *receipt.Entries   `json:"entries,omitempty"`
 
-	AgainstLog *againstLog `json:"against_log,omitempty"`
+	Countersigned *countersigned `json:"countersigned,omitempty"`
+	AgainstLog    *againstLog    `json:"against_log,omitempty"`
 }
 
 func cmdReceipt(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("receipt", flag.ContinueOnError)
 	key := fs.String("key", "", "")
 	logDir := fs.String("log", "", "")
+	var insist witnesses
+	fs.Var(&insist, "witness", "")
 	asJSON := fs.Bool("json", false, "")
 	rest, err := parse(fs, args)
 	if err != nil {
@@ -480,7 +494,7 @@ func cmdReceipt(ctx context.Context, args []string, stdout, stderr io.Writer) in
 
 	res := receiptResult{Key: keyName(vkey)}
 	finish := func() int {
-		res.OK = res.Failure == "" && (res.AgainstLog == nil || (res.AgainstLog.Failure == "" && len(res.AgainstLog.Problems) == 0))
+		res.OK = res.Failure == "" && !res.Countersigned.bad() && (res.AgainstLog == nil || (res.AgainstLog.Failure == "" && len(res.AgainstLog.Problems) == 0))
 		if *asJSON {
 			printJSON(stdout, res)
 		} else {
@@ -506,6 +520,9 @@ func cmdReceipt(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return finish()
 	}
 	res.Record, res.LogSize = proven.Index, proven.Checkpoint.N
+	if signed, err := r.Checkpoint(); err == nil {
+		res.Countersigned = insist.check(signed, policy)
+	}
 
 	if *logDir != "" {
 		a := &againstLog{Directory: *logDir, Problems: []finding{}}
@@ -513,6 +530,11 @@ func cmdReceipt(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		l, err := audit.Open(os.DirFS(*logDir), policy)
 		if err == nil {
 			_, err = l.CheckReceipt(ctx, r)
+		}
+		if err == nil {
+			if c := insist.check(l.Signed, policy); c.bad() {
+				err = errors.New("the log is not countersigned as you asked: " + c.Problem)
+			}
 		}
 		var rep *audit.Report
 		if err == nil {
@@ -578,6 +600,7 @@ func printReceipt(w io.Writer, r receiptResult) {
 	fmt.Fprintf(w, "Proof         valid: this statement is record %d of the log, under a checkpoint of %s\n",
 		r.Record, plural(r.LogSize, "record", "records"))
 	fmt.Fprintf(w, "              signed with the key you supplied (%s)\n", r.Key)
+	r.Countersigned.print(w)
 	fmt.Fprintf(w, "Written       %s, by the box's clock\n", when(r.Time))
 	if r.Ended != "" {
 		fmt.Fprintf(w, "Ended         %s\n", r.Ended)

@@ -97,6 +97,12 @@ function when(time) {
 function draw(state) {
   $("who").textContent = state.you ? "Your answers are recorded as " + state.you : "";
   $("log").textContent = "Every answer is written to the signed log " + state.origin + ".";
+  const w = state.witness;
+  $("witness").hidden = !w;
+  if (w) {
+    $("witness").className = w.enough ? "" : "error";
+    $("witness").textContent = (w.enough ? "" : "The log is not countersigned as it should be. ") + w.lines.join(". ") + ".";
+  }
 
   // A request keeps its place from the moment it appears. New ones go
   // underneath, so a button never moves under the pointer.

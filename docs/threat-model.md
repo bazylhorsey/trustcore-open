@@ -199,6 +199,14 @@ on, is caught by anyone holding a checkpoint from after that point. Run
 `trustcore-verify log --remember` regularly and keep the file somewhere the box
 cannot reach.
 
+**It proves, if a [witness](witnesses.md) countersigned it,** that this is the
+one history of the log since the witness first saw it. A witness runs outside
+the box and never signs two. This covers everyone who has the witness's public
+key, not only people who kept a checkpoint. It rests on the witness being
+somebody else: one that whoever controls the box also controls proves nothing.
+Old countersigned checkpoints stay valid, so look at the date on the
+countersignature.
+
 **It does not prove the box was honest when it wrote the records.** The log is
 evidence of what was recorded. Software that lies as it writes produces a
 perfectly valid log of lies. The replay catches a log that contradicts itself
@@ -209,11 +217,14 @@ not yet a working feature.
 
 **It does not survive a stolen signing key.** Someone with the key can sign a
 different history. Two signed checkpoints of the same size with different
-contents are proof of that, if anyone holds both. In this release nobody
-outside the box countersigns checkpoints, so only people who keep their own
-copies can notice. Witnesses are planned.
+contents are proof of that, if anyone holds both. With a witness, the second
+history gets no countersignature, and the witness has it on record that one was
+offered. Without one, only people who keep their own copies can notice. In both cases someone with
+the key can still add records of their own at the end.
 
 **Its times are the box's own.** Nothing outside the box vouches for the clock.
+A witness puts its own time on each countersignature. That bounds when the
+records under it were written: not later than that.
 
 **What is in it.** The log names what was touched and where things went:
 paths, message ids, host names, recipients, the names of the people who asked
@@ -340,9 +351,10 @@ contribution this project can receive.
 | Gap | Effect today | Plan |
 | --- | --- | --- |
 | No proof of which software the box runs | The log and receipts are the box's own account | Attested boot, reproducible builds |
-| No outside countersigning | A rollback or a second history is caught only by someone who kept a checkpoint | Witnesses |
+| Countersigning is optional | Without a [witness](witnesses.md), a rollback or a second history is caught only by someone who kept a checkpoint | Stays; it takes a second party |
+| A witness cannot make a box ask | A box cut off from its witness goes on, and its log and receipts lack the countersignature until it is back | Stays; the reader decides whether to accept that |
 | The embedding program is trusted | A program that embeds the library is inside the trust boundary; the [service](broker-service.md) narrows that to its two sockets | Stays |
-| A resumed grant depends on the disk not being put back | With `resume` on, restoring the whole state directory to an earlier moment brings back a grant that was active then, until its time runs out | Witnesses |
+| A resumed grant depends on the disk not being put back | With `resume` on, restoring the whole state directory to an earlier moment brings back a grant that was active then, until its time runs out. A [witness](witnesses.md) that can be reached stops that | Stays |
 | Ordinary agent software has no reader and planner split | Through the service, content a file carries can steer the agent inside its grant; only grants, approvals and the log hold | Agent software built around the split |
 | The caller vouches for who a person is | The broker cannot tell an impostor from the person | Stays with the application; the service boundary will narrow it |
 | No limit on approval requests | A hijacked assistant can wear a person down | Rate limits and batching |

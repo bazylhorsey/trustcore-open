@@ -21,6 +21,9 @@ func (st Status) Visible() Status {
 	}
 	st.Origin, st.You = journal.Visible(st.Origin), journal.Visible(st.You)
 	st.Folders, st.Queues, st.Uses = lines(st.Folders), lines(st.Queues), lines(st.Uses)
+	if st.Witness != nil {
+		st.Witness = &Witness{Enough: st.Witness.Enough, Lines: lines(st.Witness.Lines)}
+	}
 	if st.Active != nil {
 		a := *st.Active
 		a.Who, a.Request, a.Allowed = journal.Visible(a.Who), journal.Visible(a.Request), lines(a.Allowed)

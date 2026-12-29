@@ -16,6 +16,7 @@
 //	trustcore-broker decline ID             say no
 //	trustcore-broker screen                 do all of that in a browser
 //	trustcore-broker end                    end the grant and write its receipt
+//	trustcore-broker receipt TASK           write a receipt again, once more witnesses have signed
 //
 //	trustcore-broker mcp-stdio              connect agent software that speaks MCP over stdio
 //
@@ -66,6 +67,9 @@ People
                          --port N             the local port to use (default: any free one)
                          --no-open            print the address and do not start a browser
   end                  end the grant and write its receipt
+  receipt TASK         write the receipt of an ended task again, with a proof from the
+                       log as it is now. Use it when a receipt was written while a
+                       witness was out of reach.
 
 Agent software
   mcp-stdio            speak MCP on standard input and output, relayed to the running service
@@ -153,6 +157,9 @@ func run(cmd string, args []string) error {
 		for _, c := range st.Uses {
 			fmt.Printf("  connector %s\n", c)
 		}
+		if st.Witness != nil {
+			fmt.Printf("  witness: %s\n", strings.Join(st.Witness.Lines, "\n           "))
+		}
 		fmt.Printf("  people:  %s\n  agents:  %s\n", filepath.Join(*dir, service.SocketFile), filepath.Join(*dir, service.AgentSocketFile))
 		if st.Listen != "" {
 			fmt.Printf("  MCP:     http://%s/mcp (token in %s), or \"trustcore-broker mcp-stdio\"\n", st.Listen, service.TokenFile)
@@ -174,6 +181,14 @@ func run(cmd string, args []string) error {
 		st = st.Visible()
 		if cmd == "status" {
 			fmt.Printf("Log      %s (trustcore-broker %s)\n", st.Origin, st.Version)
+			if w := st.Witness; w != nil {
+				if !w.Enough {
+					fmt.Println("         NOT COUNTERSIGNED as the witness policy asks")
+				}
+				for _, line := range w.Lines {
+					fmt.Printf("         %s\n", line)
+				}
+			}
 			fmt.Printf("Folders  %s\nQueues   %s\n", orNone(st.Folders), orNone(st.Queues))
 			for _, c := range st.Uses {
 				fmt.Printf("Connector %s\n", c)
@@ -240,6 +255,23 @@ func run(cmd string, args []string) error {
 			return err
 		}
 		fmt.Printf("Ended %s. Nothing is open to an agent now.\nReceipt: %s\n", e.Task, e.Receipt)
+		if e.Missing != "" {
+			fmt.Println(journal.Visible(e.Missing))
+		}
+		return nil
+
+	case "receipt":
+		if len(positional) != 1 {
+			return errors.New("receipt needs the id of one ended task")
+		}
+		var e service.Ended
+		if err := client.Do(ctx, "POST", "/receipt", map[string]string{"task": positional[0]}, &e); err != nil {
+			return err
+		}
+		fmt.Printf("Wrote %s again.\n", e.Receipt)
+		if e.Missing != "" {
+			fmt.Println(journal.Visible(e.Missing))
+		}
 		return nil
 
 	case "mcp-stdio":

@@ -83,7 +83,9 @@ IS9/5pOK0Q0WYBCT9V1u3Awt7gKAn2otlm1XZ1Hhs7I=
 The log's name (its origin), the number of records, and the root of a Merkle
 tree over all of them. Change, remove or reorder any record and the root is
 different. The last line is an Ed25519 signature by the box, in the
-[signed note](https://c2sp.org/signed-note) format.
+[signed note](https://c2sp.org/signed-note) format. If the log has
+[witnesses](witnesses.md), their
+[cosignatures](https://c2sp.org/tlog-cosignature) follow, one line each.
 
 ### The public key
 
@@ -283,7 +285,14 @@ with the log, it is the evidence.
 Without a saved checkpoint, a verifier can tell that a log is internally
 intact. It cannot tell that the end has been cut off.
 
-### 3. That the records follow the rules
+### 3. That somebody else saw the same log
+
+With `--witness`, the checkpoint must also carry the countersignature of each
+[witness](witnesses.md) you name, or the result is FAILED. The verifier then
+still reports everything else it found. Signatures by names you gave no key
+for are mentioned as not checked: anyone can write such a line.
+
+### 4. That the records follow the rules
 
 The verifier replays the records in order and checks each against the rules
 the broker is supposed to enforce. A finding names the record, the rule, and
@@ -323,7 +332,8 @@ consistent fiction passes it. See the threat model.
 
 `trustcore-verify log --json` prints the same result as JSON: `ok`, the
 counts, `problems` and `warnings` (each with `record`, `rule` and `what`), and
-`history` when `--remember` was used. The exit status is 0 if everything
+`history` when `--remember` was used, and `countersigned` when there was
+anything but the box's signature to look at. The exit status is 0 if everything
 checked out, 1 if something did not, and 2 if the command could not run.
 
 In Go, [`audit`](../audit) is the library behind the command: `audit.Open`,

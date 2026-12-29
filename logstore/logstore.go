@@ -51,6 +51,12 @@ type Options struct {
 	// when the log has grown. A record can be proven only once a checkpoint
 	// covers it. Default: one second. Minimum: 100 milliseconds.
 	CheckpointInterval time.Duration
+
+	// Witnesses, when set, is a witness policy: who is asked to countersign
+	// each checkpoint, and where they are. audit.ParseWitnesses describes the
+	// format. A checkpoint waits up to five seconds for them and is then
+	// published with the countersignatures it has.
+	Witnesses []byte
 }
 
 // Store is an activity log on disk. It implements journal.Log.
@@ -61,6 +67,7 @@ type Store struct {
 	shutdown func(context.Context) error
 	cancel   context.CancelFunc
 	interval time.Duration
+	asker    *asker // nil without witnesses
 
 	mu     sync.Mutex
 	closed bool
@@ -116,20 +123,30 @@ func Open(ctx context.Context, dir, privateKey string, opts Options) (*Store, er
 		interval = minInterval
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	driver, err := posix.New(runCtx, posix.Config{Path: dir})
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("logstore: %w", err)
-	}
-	app, shutdown, reader, err := tessera.NewAppender(runCtx, driver, tessera.NewAppendOptions().
+	config := posix.Config{Path: dir}
+	options := tessera.NewAppendOptions().
 		WithCheckpointSigner(signer).
 		WithCheckpointInterval(interval).
-		WithBatching(1, 10*time.Millisecond))
+		WithBatching(1, 10*time.Millisecond)
+	var ask *asker
+	if len(opts.Witnesses) > 0 {
+		if ask, err = askWitnesses(opts.Witnesses, interval, options); err != nil {
+			cancel()
+			return nil, err
+		}
+		config.HTTPClient = ask.client()
+	}
+	driver, err := posix.New(runCtx, config)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("logstore: %w", err)
 	}
-	return &Store{origin: signer.Name(), app: app, reader: reader, shutdown: shutdown, cancel: cancel, interval: interval}, nil
+	app, shutdown, reader, err := tessera.NewAppender(runCtx, driver, options)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("logstore: %w", err)
+	}
+	return &Store{origin: signer.Name(), app: app, reader: reader, shutdown: shutdown, cancel: cancel, interval: interval, asker: ask}, nil
 }
 
 // SetLibraryLogOutput redirects the operational log lines that Tessera writes

@@ -94,6 +94,20 @@ func (s *Service) Serve(ctx context.Context, ready chan<- struct{}) error {
 			send(w, Answer{Status: string(o.Status), Reason: o.Reason, Entry: o.Entry})
 		}
 	}
+	control.HandleFunc("POST /receipt", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task string `json:"task"`
+		}
+		if !receive(w, r, &in) {
+			return
+		}
+		e, err := s.Receipt(r.Context(), in.Task)
+		if err != nil {
+			problem(w, err)
+			return
+		}
+		send(w, e)
+	})
 	control.HandleFunc("POST /approve", answer(s.Approve))
 	control.HandleFunc("POST /decline", answer(s.Decline))
 	agent := http.NewServeMux()

@@ -322,8 +322,9 @@ not on that list, and nothing on it that was not open.
 
 What is saved decides what can come back, so an implementation has to notice
 if it was changed. `service/state.go` seals it with a key derived from the
-log's signing key, stores the log's checkpoint with it, and reads the log
-through the verifier's own code.
+log's signing key, stores the log's checkpoint with it, reads the log
+through the verifier's own code, and asks the log's witnesses, if it has any,
+whether they know a later state.
 
 ## Where the two libraries meet
 
@@ -334,3 +335,7 @@ signed checkpoint, and the proof inside a receipt
 ([tlog-proof](https://c2sp.org/tlog-proof)). `logstore` is the only package
 that imports Tessera, and it builds on Unix only. Everything the verifier is
 made of builds everywhere.
+
+They meet once more at a [witness](witnesses.md). Tessera's client asks it to
+countersign, and `witness` answers with torchwood and `golang.org/x/mod`, over
+[tlog-witness](https://c2sp.org/tlog-witness).

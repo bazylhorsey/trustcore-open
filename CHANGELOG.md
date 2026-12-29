@@ -62,6 +62,25 @@ out under its own heading.
   program that uses the library.
 - `audit.Log.RecordsFrom`, `logstore.Store.Size` and `Store.Settle`.
 
+### Witnesses
+
+- `trustcore-witness`: a program for someone outside the box to run. It
+  countersigns a log's checkpoints as long as the log only grows, and refuses,
+  and records, everything else. It speaks the published tlog-witness protocol,
+  so it can be exchanged for another project's.
+- `trustcore-verify log` and `receipt`: `--witness` insists on a
+  countersignature. A history that was cut short or written again with the
+  box's own key then fails.
+- The service: `witnesses` in the configuration names who countersigns. A box
+  whose witness is out of reach goes on, and says so. `trustcore-broker
+  receipt` writes a receipt again once it can be countersigned. With `resume`
+  on, a grant does not come back if a witness knows a later state of the log.
+- A checkpoint may therefore carry more than one signature. The 0.2.0 verifier
+  accepts such a log and ignores the others.
+- `witness`, `audit.ParseWitnesses`, `audit.OtherSigners`,
+  `logstore.Options.Witnesses`, `receipt.Receipt.Checkpoint` and `.Index`.
+- `examples/witness` and `docs/witnesses.md`.
+
 ### Corrected
 
 - The documentation said the verifier shares no code with the software that

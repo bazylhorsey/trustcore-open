@@ -50,6 +50,8 @@ jobs:
           fi
       - name: Broker service, end to end
         run: sh examples/service/try.sh
+      - name: A witness, and a history written again
+        run: sh examples/witness/try.sh
       - name: Air-gapped example, checked by the verifier, then tampered with
         run: |
           go run ./examples/airgap
@@ -62,7 +64,7 @@ jobs:
           fi
 
   verifier-everywhere:
-    name: verifier (${{ matrix.os }})
+    name: verifier and witness (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -74,9 +76,11 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build
-        run: go build ./cmd/trustcore-verify
+        run: go build ./cmd/trustcore-verify ./cmd/trustcore-witness
       - name: Tests of everything the verifier is made of
         run: go test ./audit/... ./receipt/... ./journal/... ./egress/... ./policy/... ./token/... ./label/... ./quarantine/... ./injection/...
+      - name: Tests of the witness
+        run: go test ./witness/... ./cmd/trustcore-witness/...
       - name: Check a manifest
         run: go run ./cmd/trustcore-verify egress egress/testdata/office.json
 

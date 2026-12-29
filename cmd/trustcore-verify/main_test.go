@@ -38,6 +38,8 @@ type box struct {
 	keyFile string
 	private string
 	office  *simoffice.World
+
+	witnesses []byte // a witness policy, for a box that has one
 }
 
 func newBox(t *testing.T) *box {
@@ -61,7 +63,7 @@ func (bx *box) work(name string) string {
 	t := bx.t
 	t.Helper()
 	ctx := context.Background()
-	store, err := logstore.Open(ctx, bx.logDir, bx.private, logstore.Options{CheckpointInterval: 100 * time.Millisecond})
+	store, err := logstore.Open(ctx, bx.logDir, bx.private, logstore.Options{CheckpointInterval: 100 * time.Millisecond, Witnesses: bx.witnesses})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,8 @@
 # The container image
 
-One image holds the broker service, the verifier and a scripted session to
-try them with. It is built from this repository's [`Dockerfile`](../Dockerfile):
-two static binaries on a small Alpine base, running as an account of its own.
+One image holds the broker service, the verifier, the witness and a scripted
+session to try them with. It is built from this repository's
+[`Dockerfile`](../Dockerfile): three static binaries on a small Alpine base, running as an account of its own.
 
 ```
 ghcr.io/bazylhorsey/trustcore-open
@@ -152,6 +152,15 @@ in. Build your own image on top of this one, add the program, and replace
 `network_mode: none`. The sandbox needs nothing special: it works without
 capabilities, under Docker's default seccomp profile.
 
+**A [witness](witnesses.md) needs a network too.** The Compose file gives the
+service none, so replace `network_mode: none` if its log is to be
+countersigned. The same image can run the witness, on another machine:
+
+```sh
+docker run --rm -v witness:/var/lib/trustcore ghcr.io/bazylhorsey/trustcore-open trustcore-witness init --dir /var/lib/trustcore/witness --name witness.it-provider.example
+docker run -d --name witness -p 8770:8770 -v witness:/var/lib/trustcore ghcr.io/bazylhorsey/trustcore-open trustcore-witness serve --dir /var/lib/trustcore/witness --listen 0.0.0.0:8770
+```
+
 **The key is a file in a volume.** `key_command` works in the container, but
 the image contains no tools for unsealing a key. Build your own image on top
 of this one if you need them.
@@ -162,7 +171,7 @@ people approve and the record has to say who, use the host install.
 
 ## How the image is built
 
-- Both binaries are built with `CGO_ENABLED=0` and `-trimpath` from the tagged
+- The binaries are built with `CGO_ENABLED=0` and `-trimpath` from the tagged
   source, for `linux/amd64` and `linux/arm64`.
 - The base is Alpine, for a shell to run the try-it script with. Nothing is
   installed on top of it.

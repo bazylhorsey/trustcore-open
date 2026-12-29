@@ -168,6 +168,13 @@ To see an agent use another system through a sandboxed connector, on Linux:
 sh examples/connector/try.sh
 ```
 
+To see a box's owner write its history again, and a witness that will not sign
+it:
+
+```sh
+sh examples/witness/try.sh
+```
+
 There is also a set of 30 scripted attacks, each run against the real broker:
 
 ```sh
@@ -231,8 +238,10 @@ change what the reader says. It cannot hand the planner instructions.
 | [`connector`](connector) | Runs programs that reach other systems, each held in a sandbox to what an administrator declared. Linux only. |
 | [`service`](service) | The broker as a long-running service: grants and approvals over a local socket, agent calls over MCP. |
 | [`screen`](screen) | The approval screen: a page in a person's own browser, over the same socket as the commands. |
+| [`witness`](witness) | Countersigns a box's log from somewhere else, and only ever one history of it. |
 | [`cmd/trustcore-verify`](cmd/trustcore-verify) | The verifier. |
 | [`cmd/trustcore-broker`](cmd/trustcore-broker) | The service, and the command people use to talk to it. |
+| [`cmd/trustcore-witness`](cmd/trustcore-witness) | The witness, for an IT provider, a client or an auditor to run. |
 
 Documentation:
 
@@ -244,6 +253,7 @@ Documentation:
 - [Architecture](docs/architecture.md): how a call moves through the broker, and how to write a tool.
 - [The activity log](docs/activity-log.md): the record format, and what the verifier checks.
 - [Receipts](docs/receipts.md)
+- [Witnesses](docs/witnesses.md): have someone outside the box countersign its log, so that nobody can write its history again.
 - [The egress manifest](docs/egress-manifest.md)
 - [The injection test set](docs/injection-test-set.md)
 - [Attested boot](docs/attested-boot.md): a design, not yet validated on hardware.
@@ -293,9 +303,11 @@ Read this before relying on anything.
   told to pick a grant up again, and
   [docs/broker-service.md](docs/broker-service.md#across-a-restart) says what
   that depends on.
-- **Nobody else countersigns the log yet.** Tampering is detectable by anyone
-  who checks. A box rolled back to an earlier state is detectable only by
-  someone who kept a newer checkpoint (`trustcore-verify log --remember`).
+- **A box on its own can be rolled back without a trace.** Tampering with a log
+  is detectable by anyone who checks. That a log was cut short, or written
+  again with the box's own key, is detectable only if someone outside
+  countersigns it ([witnesses](docs/witnesses.md)) or kept a newer checkpoint
+  (`trustcore-verify log --remember`). Neither is on unless you set it up.
 - **Attested boot is a design.** A receipt today says what the box reported it
   was running. It does not prove it.
 - **The egress manifest is a format and a checker.** Enforcing it on the
@@ -308,9 +320,8 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned, roughly in order: witnesses that countersign checkpoints; office
-rules in a policy language; and the first hardware validation of attested
-boot.
+Planned, roughly in order: office rules in a policy language; and the first
+hardware validation of attested boot.
 
 ## This repository and the product
 

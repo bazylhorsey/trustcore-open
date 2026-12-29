@@ -162,6 +162,21 @@ func Parse(data []byte) (Receipt, error) {
 	return New(record, proof)
 }
 
+// Checkpoint is the signed checkpoint the proof is against, with every
+// signature on it, exactly as it is in the receipt. It proves nothing until
+// Verify has checked the receipt.
+func (r Receipt) Checkpoint() ([]byte, error) {
+	_, signed, err := splitProof(r.Proof)
+	return signed, err
+}
+
+// Index is where the receipt says its statement sits in the log. Like
+// Checkpoint, it is only what the receipt says until Verify has checked it.
+func (r Receipt) Index() (uint64, error) {
+	index, _, err := splitProof(r.Proof)
+	return uint64(index), err
+}
+
 // Result is what a successful check established.
 type Result struct {
 	Index      int64                // where the statement sits in the log

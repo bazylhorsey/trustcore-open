@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# Trustcore Open in a container: the broker service, the verifier, and a
-# scripted session to try them with. See docs/container.md.
+# Trustcore Open in a container: the broker service, the verifier, the
+# witness, and a scripted session to try them with. See docs/container.md.
 #
 #   docker build -t trustcore-open .
 #   docker run --rm trustcore-open            play a whole session and check it
 #
-# Both commands are static binaries. They are built in the first stage, for
+# The commands are static binaries. They are built in the first stage, for
 # the platform the image is for, and copied into a small base.
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
@@ -18,7 +18,9 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" \
         -o /out/trustcore-broker ./cmd/trustcore-broker \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" \
-        -o /out/trustcore-verify ./cmd/trustcore-verify
+        -o /out/trustcore-verify ./cmd/trustcore-verify \
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" \
+        -o /out/trustcore-witness ./cmd/trustcore-witness
 
 FROM alpine:3.23
 
@@ -28,7 +30,7 @@ RUN addgroup -S -g 10001 trustcore \
  && adduser -S -D -H -u 10001 -G trustcore -h /var/lib/trustcore trustcore \
  && install -d -o trustcore -g trustcore -m 0711 /var/lib/trustcore
 
-COPY --from=build /out/trustcore-broker /out/trustcore-verify /usr/local/bin/
+COPY --from=build /out/trustcore-broker /out/trustcore-verify /out/trustcore-witness /usr/local/bin/
 COPY examples/service/try.sh /usr/local/share/trustcore/try.sh
 COPY deploy/container/entrypoint.sh /usr/local/bin/trustcore-entrypoint
 COPY LICENSE NOTICE /usr/local/share/trustcore/

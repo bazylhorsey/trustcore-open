@@ -65,8 +65,8 @@ The limits of this release are written down, in the
 [threat model](docs/threat-model.md) under "Known gaps, in one place" and in
 the [README](README.md) under "What this release does not do". Among them: the
 broker keeps its state in memory and trusts the application that embeds it,
-nobody outside the box countersigns the log, attested boot is a design, a
-person can approve something they should not, approval requests are not
+a log that nobody outside countersigns can be rolled back, attested boot is a
+design, a person can approve something they should not, approval requests are not
 limited, and a digest in the log does not hide a short or guessable value.
 
 Those do not need a private report. If you can show that one of them is worse

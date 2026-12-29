@@ -20,6 +20,7 @@ import (
 	"filippo.io/torchwood"
 	"github.com/bazylhorsey/trustcore-open/audit"
 	"github.com/bazylhorsey/trustcore-open/broker"
+	"github.com/bazylhorsey/trustcore-open/internal/durable"
 	"github.com/bazylhorsey/trustcore-open/logstore"
 )
 
@@ -34,8 +35,8 @@ const StateFile = "resume.json"
 // the log's checkpoint from when it was written, and the log has to be a
 // continuation of that. Between them, someone who can write to the disk but
 // has no key can take the machine back to an earlier moment as a whole. They
-// cannot mix an old grant with a newer log. A copy of a checkpoint kept
-// elsewhere, or a witness, catches the first.
+// cannot mix an old grant with a newer log. A witness, if the log has one and
+// it can be reached, catches the first.
 type state struct {
 	path   string
 	key    []byte
@@ -108,37 +109,7 @@ func (s *state) save(data []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeDurably(s.path, text)
-}
-
-// writeDurably replaces a file so that after a power cut it holds either
-// what it held before or all of what is written now.
-func writeDurably(path string, text []byte) error {
-	tmp := path + ".new"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(text)
-	if serr := f.Sync(); err == nil {
-		err = serr
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return durable.Write(s.path, text, 0o600)
 }
 
 // Load implements broker.State.
@@ -154,6 +125,17 @@ func (s *state) Load() ([]byte, error) {
 	var in inner
 	if json.Unmarshal(text, &out) != nil || !hmac.Equal(out.Seal, seal(s.key, out.Body)) || json.Unmarshal(out.Body, &in) != nil || in.Origin != s.store.Origin() {
 		return nil, errors.New("the saved state was changed, or belongs to another log")
+	}
+	// Someone who puts the whole disk back to an earlier moment puts this
+	// file and the log back together, and nothing on the machine shows it.
+	// A witness remembers how far the log had got.
+	if err := s.store.AskWitnesses(context.Background()); err != nil {
+		return nil, errors.New("the log cannot be read")
+	}
+	for _, w := range s.store.Witnesses() {
+		if w.Refused {
+			return nil, errors.New("a witness knows a later state of this log than the one on this machine")
+		}
 	}
 	s.mu.Lock()
 	s.latest = in.Checkpoint
