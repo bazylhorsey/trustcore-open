@@ -8,7 +8,17 @@ tag. Version numbers follow [semantic versioning](https://semver.org/). Before
 A change to a format, or to what the rules allow or refuse, is always called
 out under its own heading.
 
-## Unreleased
+## 0.3.0
+
+An approval screen, connectors for other systems, witnesses, office rules,
+grants that can survive a restart, and a second checker for the log. Nothing
+new is open to an agent until you turn it on. Two things are stricter at once:
+the verifier checks more, and a path with a link in it can now be refused.
+
+Keys, logs and configuration from 0.2.0 carry over. Update the copy of
+`trustcore-verify` outside the box as well: this version checks more, and knows
+the new details below. [docs/container.md](docs/container.md#update) says how to
+update the container image.
 
 ### Changes to the log format and to what the verifier checks
 

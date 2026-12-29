@@ -5,7 +5,7 @@ ticket tracker, a records database, a mail service. You can write it in any
 language. The broker runs it once for each call, inside a sandbox, and trusts
 it with as little as it can.
 
-> **Status: new, and not yet in a release.** Connectors run on Linux 6.2 or
+> **Status: new in 0.3.0.** Connectors run on Linux 6.2 or
 > newer with Landlock, on x86-64 and 64-bit Arm. It has been tested on x86-64
 > with a 6.18 kernel. On any other system the service refuses to start with a
 > connector configured, because without the sandbox a connector would have the

@@ -160,6 +160,18 @@ sh setup.sh
 The key, the log, your files and the connection in Open WebUI are kept. Open
 the folders again afterwards.
 
+## Update Trustcore
+
+Docker keeps the version it first downloaded until you ask for a newer one. Get
+it, then run the setup again the way you did the first time:
+
+```sh
+docker pull ghcr.io/bazylhorsey/trustcore-open
+sh setup.sh
+```
+
+The [changelog](../CHANGELOG.md) says what is new.
+
 ## Without Open WebUI
 
 Any MCP client that works with Ollama can start Trustcore over stdio. Set it up

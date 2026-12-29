@@ -4,11 +4,13 @@ The trust layer for an AI assistant that works inside an office: the part that
 decides what the assistant may do, keeps a record nobody can quietly change, and
 lets someone outside the office check both.
 
-**Status: v0.2.0.** A library, a command-line verifier, and the broker as a
-service for one machine, with approvals from the command line or in a browser,
-and a connection for agent software over MCP. The service was new in 0.2.0; see
-[docs/broker-service.md](docs/broker-service.md). The interfaces will still
-move. "Trustcore" is a working name; see [TRADEMARK.md](TRADEMARK.md).
+**Status: v0.3.0.** A library, a command-line verifier, and the broker as a
+[service for one machine](docs/broker-service.md), with approvals from the
+command line or in a browser, and a connection for agent software over MCP.
+[Connectors](docs/connectors.md), [witnesses](docs/witnesses.md) and
+[office rules](docs/office-rules.md) are new in this release; the
+[changelog](CHANGELOG.md) has the rest. The interfaces will still move.
+"Trustcore" is a working name; see [TRADEMARK.md](TRADEMARK.md).
 
 ## The problem
 

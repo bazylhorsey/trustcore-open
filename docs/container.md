@@ -12,7 +12,7 @@ An image is published for each release from 0.2.0 on, as `:<version>` and
 `:latest`, for `linux/amd64` and `linux/arm64`. To build it yourself instead:
 
 ```sh
-docker build -t ghcr.io/bazylhorsey/trustcore-open https://github.com/bazylhorsey/trustcore-open.git#v0.2.0
+docker build -t ghcr.io/bazylhorsey/trustcore-open https://github.com/bazylhorsey/trustcore-open.git#v0.3.0
 ```
 
 ## Try it
@@ -116,6 +116,22 @@ docker compose cp trustcore:/var/lib/trustcore/log ./log
 [broker-service.md](broker-service.md) describes the service itself: the
 configuration, what each command does, and what it does and does not protect.
 All of that applies here.
+
+## Update
+
+Docker keeps using the copy of `:latest` it already has until you ask for a
+newer one:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+The key, the log, the receipts and the configuration are in the volume and are
+kept. The restart ends an open grant, unless
+[`resume`](broker-service.md#across-a-restart) is on. The
+[changelog](../CHANGELOG.md) says what else changes. To stay on one release,
+write its number in the Compose file in place of `latest`.
 
 ## What is different in a container
 
