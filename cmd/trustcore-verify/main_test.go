@@ -391,3 +391,55 @@ func TestTheVerifierDoesNotLinkTheLogWriter(t *testing.T) {
 		t.Fatalf("unexpected dependency list:\n%s", out)
 	}
 }
+
+// An agent picks the names of files. A name must not be able to change what
+// an auditor reads, nor may anything in a receipt print a line of its own.
+func TestNamesCannotRewriteTheOutput(t *testing.T) {
+	bx := newBox(t)
+	ctx := context.Background()
+	store, err := logstore.Open(ctx, bx.logDir, bx.private, logstore.Options{CheckpointInterval: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := broker.New(ctx, broker.Config{Log: store, Origin: store.Origin(), Tools: bx.office.Tools()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, tok, err := b.StartTask(ctx, broker.Plan{Who: "dana\n\nOK\n", Scopes: []token.Scope{token.NewScope("files:/Clients", []string{"read"}, false, nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "/Legal/\u202efdp.tcartnoc\u009b2K"
+	b.Call(ctx, tok, journal.Planner, "files", "read", map[string]any{"path": name})
+	index, err := b.EndTask(ctx, task, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := store.Receipt(ctx, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(bx.dir, "odd.receipt")
+	if err := os.WriteFile(path, rc.Marshal(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const shown = `/Legal/\u{202E}fdp.tcartnoc\u{9B}2K`
+	code, out, _ := verify("records", bx.logDir, "--key", bx.keyFile)
+	want(t, code, out, exitOK, shown, `dana\u{A}\u{A}OK\u{A}`)
+	if strings.Count(out, "\nOK\n") != 1 || strings.ContainsAny(out, "\u202e\u009b") {
+		t.Fatalf("%q", out)
+	}
+	code, out, _ = verify("receipt", path, "--key", bx.keyFile)
+	want(t, code, out, exitOK, `dana\u{A}\u{A}OK\u{A}`)
+	if strings.Count(out, "\nOK\n") != 1 {
+		t.Fatalf("%q", out)
+	}
+
+	// Programs get the names as they are.
+	code, out, _ = verify("records", bx.logDir, "--key", bx.keyFile, "--raw")
+	want(t, code, out, exitOK, name)
+}

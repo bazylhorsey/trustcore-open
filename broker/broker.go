@@ -493,11 +493,12 @@ func (b *Broker) Call(ctx context.Context, tok, actor, toolName, verb string, ar
 			Resource: action.Resource, Effect: action.Effect, Preview: action.Preview, Reason: verdict.Reason(), Labels: labels}}
 		base.Decision, base.Reason = journal.NeedsApproval, verdict.Reason()
 		base.Detail = map[string]any{"approval": p.ID, "preview": loggedPreview(action.Preview)}
+		base.Time = journal.Stamp(b.now())
 		idx, err := b.record(ctx, base)
 		if err != nil {
 			return Outcome{Status: Failed, Reason: "the request could not be logged, so nothing was done: " + err.Error()}
 		}
-		p.Entry = idx
+		p.Entry, p.Asked = idx, base.Time
 		b.mu.Lock()
 		b.approvals[p.ID] = p
 		b.mu.Unlock()

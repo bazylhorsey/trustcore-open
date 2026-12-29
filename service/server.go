@@ -57,7 +57,11 @@ func (s *Service) Serve(ctx context.Context, ready chan<- struct{}) error {
 	defer os.Remove(filepath.Join(s.dir, AgentSocketFile))
 
 	control := http.NewServeMux()
-	control.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { send(w, s.Status()) })
+	control.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		st := s.Status()
+		st.You = who(r)
+		send(w, st)
+	})
 	control.HandleFunc("POST /grant", func(w http.ResponseWriter, r *http.Request) {
 		var g Grant
 		if !receive(w, r, &g) {
@@ -87,7 +91,7 @@ func (s *Service) Serve(ctx context.Context, ready chan<- struct{}) error {
 				return
 			}
 			o := decide(r.Context(), in.ID, who(r))
-			send(w, map[string]string{"status": string(o.Status), "reason": o.Reason})
+			send(w, Answer{Status: string(o.Status), Reason: o.Reason, Entry: o.Entry})
 		}
 	}
 	control.HandleFunc("POST /approve", answer(s.Approve))

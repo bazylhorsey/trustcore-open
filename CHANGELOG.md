@@ -10,7 +10,33 @@ out under its own heading.
 
 ## Unreleased
 
-Nothing in the code, the rules or the formats changed.
+No rule or format changed.
+
+### The approval screen
+
+- `trustcore-broker screen`: a page in your own browser that shows what is
+  waiting and takes your answers, in place of typing `approve` and `decline`.
+  It runs under your account, uses the same socket as the other commands, and
+  gives the broker no new listener. It is served on a loopback address and
+  shows nothing without a code printed in your terminal.
+- `screen`: the page and its handler, as a package.
+- What a person reads before deciding, on the page and in the terminal, now
+  spells out characters that would not show up as themselves. So does
+  everything `trustcore-verify` prints for people. Until now a file name could
+  carry characters that hide or reorder text on some terminals. The log, and
+  the output of `--raw` and `--json`, hold every name exactly as before.
+- `/status` on the control socket also says who the caller is, why the grant
+  was opened, when each request was made and whether it can be undone.
+  `/approve` and `/decline` also return the log record of the outcome.
+
+### Corrected
+
+- The documentation said the verifier shares no code with the software that
+  writes the log. It contains neither the log writer nor the broker, but it
+  does share this repository's record formats and fixed rules with them. The
+  documentation now says exactly that.
+
+### A guide for Ollama and Open WebUI
 
 - `deploy/ollama` and [docs/ollama.md](docs/ollama.md): run Trustcore Open
   beside an Ollama setup that is already working, with one command. Tested with

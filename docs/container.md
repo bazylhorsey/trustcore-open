@@ -136,6 +136,10 @@ enforces with groups, is not enforced here: an agent's account that can run
 software a wrapper that runs only the one `mcp-stdio` command, or use the
 host install.
 
+**The approval screen does not work from inside the container**, for the
+same reason as the next point: it listens on the container's own loopback
+address. Use `pending`, `approve` and `decline`.
+
 **The HTTP listener is not reachable from outside the container.** The
 service only listens on a loopback address, and a container's loopback is its
 own. Use stdio as above, or run this container in the network of the one your

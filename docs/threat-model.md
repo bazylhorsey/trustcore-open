@@ -162,7 +162,10 @@ is not harmless.
   depend on the planner staying clean.
 - **It can waste people's time.** Nothing here limits how many approvals an
   assistant asks for. Someone asked forty times will start clicking yes.
-  Whoever builds on this should cap and batch approval requests.
+  Whoever builds on this should cap and batch approval requests. The
+  service's approval screen has no way to approve several at once, and does
+  not let a request be answered in the second it appears. That slows a tired
+  person down. It is not a limit.
 
 ## The person in the loop
 

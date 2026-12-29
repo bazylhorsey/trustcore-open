@@ -5,8 +5,8 @@ decides what the assistant may do, keeps a record nobody can quietly change, and
 lets someone outside the office check both.
 
 **Status: v0.2.0.** A library, a command-line verifier, and the broker as a
-service for one machine, with approvals from the command line and a connection
-for agent software over MCP. The service is new in this release; see
+service for one machine, with approvals from the command line or in a browser,
+and a connection for agent software over MCP. The service was new in 0.2.0; see
 [docs/broker-service.md](docs/broker-service.md). The interfaces will still
 move. "Trustcore" is a working name; see [TRADEMARK.md](TRADEMARK.md).
 
@@ -223,6 +223,7 @@ change what the reader says. It cannot hand the planner instructions.
 | [`simoffice`](simoffice) | A pretend office for tests and demonstrations. |
 | [`hosttools`](hosttools) | Two real tools: files in folders an administrator named, and export to an outbound queue. |
 | [`service`](service) | The broker as a long-running service: grants and approvals over a local socket, agent calls over MCP. |
+| [`screen`](screen) | The approval screen: a page in a person's own browser, over the same socket as the commands. |
 | [`cmd/trustcore-verify`](cmd/trustcore-verify) | The verifier. |
 | [`cmd/trustcore-broker`](cmd/trustcore-broker) | The service, and the command people use to talk to it. |
 
@@ -271,7 +272,7 @@ Everything else (tokens, labels, policy, the broker) is the Go standard library.
 Read this before relying on anything.
 
 - **It is a library, a verifier and a small service, not a product.** There is
-  no model, no approval screen and no installer here. The tools in `simoffice`
+  no model and no installer here. The tools in `simoffice`
   are pretend. The two in `hosttools` are real and deliberately few.
 - **The service works with ordinary agent software, and that has a cost.** One
   model both reads content and chooses the next action, so the reader and
@@ -295,8 +296,7 @@ should not have. The threat model covers both.
 
 ## What is next
 
-Planned, roughly in order: an approval screen for the service; connectors that
-run in their own sandbox; working state that survives a restart; witnesses that countersign checkpoints; office rules
+Planned, roughly in order: connectors that run in their own sandbox; working state that survives a restart; witnesses that countersign checkpoints; office rules
 in a policy language; and the first hardware validation of attested boot.
 
 ## This repository and the product

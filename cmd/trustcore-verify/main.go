@@ -24,6 +24,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
+	if !forPrograms(args) {
+		stdout, stderr = visible{stdout}, visible{stderr}
+	}
 	switch args[0] {
 	case "log":
 		return cmdLog(ctx, args[1:], stdout, stderr)
@@ -105,6 +109,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "trustcore-verify: there is no %q command\n\n%s", args[0], usage)
 	return exitUsage
+}
+
+// visible spells out characters that would not show up as themselves. A log
+// holds names an agent chose, and a name must not be able to rewrite what an
+// auditor sees on a terminal.
+type visible struct{ w io.Writer }
+
+func (v visible) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(v.w, journal.VisibleText(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// forPrograms reports whether the output is for another program, which gets
+// every value exactly as it is.
+func forPrograms(args []string) bool {
+	for _, a := range args {
+		switch strings.TrimLeft(strings.TrimSuffix(a, "=true"), "-") {
+		case "json", "raw":
+			return strings.HasPrefix(a, "-")
+		}
+	}
+	return false
 }
 
 // parse reads flags that may come before or after the file arguments.
@@ -374,13 +402,13 @@ func printLog(w io.Writer, r logResult) {
 	} else {
 		fmt.Fprintf(w, "  %s:\n", plural(int64(len(r.Problems)), "PROBLEM", "PROBLEMS"))
 		for _, f := range r.Problems {
-			fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, f.What)
+			fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, journal.Visible(f.What))
 		}
 	}
 	if len(r.Warnings) > 0 {
 		fmt.Fprintf(w, "\nWorth a look (%d)\n", len(r.Warnings))
 		for _, f := range r.Warnings {
-			fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, f.What)
+			fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, journal.Visible(f.What))
 		}
 	}
 	if r.OK {
@@ -502,11 +530,37 @@ func cmdReceipt(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	return finish()
 }
 
+// oneLine keeps every text a receipt holds on its own line. A receipt that
+// does not check out can say anything, and must not be able to print a line
+// that looks like the verdict.
+func (r *receiptResult) oneLine() {
+	texts := []*string{&r.Task, &r.Who, &r.Log, &r.Ended, &r.Time}
+	if r.Release != nil {
+		rel := *r.Release
+		texts = append(texts, &rel.Version, &rel.Policy, &rel.Egress, &rel.Boot)
+		if rel.Model != nil {
+			m := *rel.Model
+			texts = append(texts, &m.Name, &m.Digest)
+			rel.Model = &m
+		}
+		r.Release = &rel
+	}
+	r.Approvals = slices.Clone(r.Approvals)
+	for i := range r.Approvals {
+		a := &r.Approvals[i]
+		texts = append(texts, &a.By, &a.Action, &a.Time)
+	}
+	for _, t := range texts {
+		*t = journal.Visible(*t)
+	}
+}
+
 func printReceipt(w io.Writer, r receiptResult) {
 	if r.Task == "" {
 		fmt.Fprintf(w, "This is not a receipt that can be checked.\n  %s\n\nFAILED\n", r.Failure)
 		return
 	}
+	r.oneLine()
 	who := ""
 	if r.Who != "" {
 		who = ", run for " + r.Who
@@ -570,7 +624,7 @@ func printReceipt(w io.Writer, r receiptResult) {
 		case len(a.Problems) > 0:
 			fmt.Fprintf(w, "  The log does not bear the receipt out:\n")
 			for _, f := range a.Problems {
-				fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, f.What)
+				fmt.Fprintf(w, "  record %d: %s\n      %s\n", f.Record, f.Rule, journal.Visible(f.What))
 			}
 		default:
 			fmt.Fprintf(w, "  Record %d of the log is this statement, and the task's records match what it says.\n", r.Record)

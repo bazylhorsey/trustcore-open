@@ -2,7 +2,8 @@
 
 `trustcore-broker` runs the broker on one machine as a service you start and
 leave running. People open folders to an agent, approve or decline what it
-asks to send out, and end the session, all from the command line. Agent
+asks to send out, and end the session, from the command line or on an
+[approval screen](#the-approval-screen) in a browser. Agent
 software reaches it through the Model Context Protocol (MCP), the standard
 most agent products use to call outside tools, so it is not tied to any one
 of them. The activity log
@@ -205,6 +206,49 @@ check. There is no sign-in beyond the operating system's.
 
 `end` writes the receipt to `receipts/<task>.txt` in the state directory.
 
+File names are chosen by whoever made the file, which can be the agent. A
+character in one that would not show up as itself, such as one that hides text
+or makes it run backwards, is spelled out: `invoice\u{202E}gpj.exe`.
+
+### The approval screen
+
+```sh
+trustcore-broker screen
+```
+
+This opens a page in your browser that lists what is waiting, with the same
+details `pending` prints, and a button for each answer. It also shows what is
+open to the agent, and can end the grant. Grants are still made with
+`trustcore-broker grant`.
+
+The command prints an address and a code. Type the code into the page. It
+works until you stop the command with Ctrl-C, and a new run has a new one.
+`--port N` picks the port, and `--no-open` leaves the browser alone.
+
+What it is, in terms of who can do what:
+
+- **It adds no power and no way in.** It runs under your account and uses the
+  same control socket as the other commands. If you may not approve, neither
+  may your screen. Answers are recorded under your account exactly as if you
+  had typed them.
+- **It is reachable from this machine only**, at `127.0.0.1`. Every account on
+  the machine can connect to such an address, the agent's included, which is
+  why nothing is shown and nothing is accepted without the code.
+- **The code is a password for as long as the command runs.** It is shown in
+  your terminal and nowhere else. It is not in the page's address, and not on
+  a command line, because other accounts can read those. Anything that can
+  read your terminal or your browser is already you.
+- **There is no "approve all".** A request that has just appeared cannot be
+  answered for one second, and a request never moves once it is on the page,
+  so a click meant for one thing does not land on another.
+
+To use it from another computer, forward the port over SSH, and keep the code
+in the terminal you started it from:
+
+```sh
+ssh -t -L 8770:127.0.0.1:8770 you@the-machine trustcore-broker screen --no-open --port 8770
+```
+
 ## Connect agent software
 
 The service offers six MCP tools:
@@ -379,15 +423,15 @@ software's own tools.
 other software under the same key can produce a valid log. See
 [threat-model.md](threat-model.md) and [attested-boot.md](attested-boot.md).
 
-**A person can approve the wrong thing.** The service shows the file's name,
-size and digest. It does not show what is in the file. Look before you
+**A person can approve the wrong thing.** The service and its screen show the
+file's name, size and digest. It does not show what is in the file. Look before you
 approve.
 
 ## Limits in this version
 
 - One grant at a time, for one agent.
 - Text files only for `read_file` and `write_file`. `export_file` copies any file.
-- Approvals from the command line only. There is no approval screen.
+- The approval screen answers requests and ends a grant. It does not make one.
 - Receipts are written when a grant is ended or runs out. A grant cut short
   by a crash or a restart ends without one. The log still shows everything it
   did, and the verifier still accepts it.

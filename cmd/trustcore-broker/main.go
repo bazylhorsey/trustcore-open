@@ -14,6 +14,7 @@
 //	trustcore-broker pending                what is waiting for a person
 //	trustcore-broker approve ID             say yes to one waiting action
 //	trustcore-broker decline ID             say no
+//	trustcore-broker screen                 do all of that in a browser
 //	trustcore-broker end                    end the grant and write its receipt
 //
 //	trustcore-broker mcp-stdio              connect agent software that speaks MCP over stdio
@@ -37,6 +38,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bazylhorsey/trustcore-open/journal"
 	"github.com/bazylhorsey/trustcore-open/service"
 )
 
@@ -57,6 +59,9 @@ People
   pending              what is waiting for a person
   approve ID           say yes to one waiting action
   decline ID           say no
+  screen               approve and decline in your browser instead
+                         --port N             the local port to use (default: any free one)
+                         --no-open            print the address and do not start a browser
   end                  end the grant and write its receipt
 
 Agent software
@@ -103,6 +108,8 @@ func run(cmd string, args []string) error {
 	fs.Var(&export, "export", "queue the agent may ask to export to")
 	minutes := fs.Int("for", 60, "minutes the grant lasts")
 	why := fs.String("why", "", "what the grant is for")
+	port := fs.Int("port", 0, "local port for the approval screen")
+	noOpen := fs.Bool("no-open", false, "do not start a browser")
 
 	// Accept the id before or after the flags.
 	var positional []string
@@ -156,6 +163,7 @@ func run(cmd string, args []string) error {
 		if err := client.Do(ctx, "GET", "/status", nil, &st); err != nil {
 			return err
 		}
+		st = st.Visible()
 		if cmd == "status" {
 			fmt.Printf("Log      %s (trustcore-broker %s)\n", st.Origin, st.Version)
 			fmt.Printf("Folders  %s\nQueues   %s\n", orNone(st.Folders), orNone(st.Queues))
@@ -176,7 +184,9 @@ func run(cmd string, args []string) error {
 		for _, p := range st.Pending {
 			fmt.Printf("\n  %s\n    %s\n", p.ID, p.Title)
 			for _, f := range p.Fields {
-				fmt.Printf("      %-8s %s\n", f.Label, f.Value)
+				// A value with more than one line is set apart, so that no
+				// line of it can pass for another field.
+				fmt.Printf("      %-8s %s\n", f.Label, strings.ReplaceAll(f.Value, "\n", "\n               | "))
 			}
 			fmt.Printf("    Why it is asking: %s\n", p.Why)
 			fmt.Printf("    trustcore-broker approve %s    or    trustcore-broker decline %s\n", p.ID, p.ID)
@@ -200,15 +210,18 @@ func run(cmd string, args []string) error {
 		if len(positional) != 1 {
 			return fmt.Errorf("%s needs one approval id; see \"trustcore-broker pending\"", cmd)
 		}
-		var out struct{ Status, Reason string }
+		var out service.Answer
 		if err := client.Do(ctx, "POST", "/"+cmd, map[string]string{"id": positional[0]}, &out); err != nil {
 			return err
 		}
-		fmt.Printf("%s: %s\n", strings.ToUpper(out.Status), out.Reason)
+		fmt.Printf("%s: %s\n", strings.ToUpper(out.Status), journal.Visible(out.Reason))
 		if out.Status == "denied" || out.Status == "failed" {
 			return errors.New("it did not go through")
 		}
 		return nil
+
+	case "screen":
+		return serveScreen(ctx, client, *port, !*noOpen)
 
 	case "end":
 		var e service.Ended

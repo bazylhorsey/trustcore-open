@@ -166,4 +166,5 @@ type Approval struct {
 	Reason   string                 // why it is asking
 	Labels   map[string]label.Label // where each argument came from
 	Entry    uint64                 // the needs_approval record in the log
+	Asked    string                 // when, as written in that record
 }

@@ -120,6 +120,7 @@ type Grant struct {
 type Status struct {
 	Origin  string    `json:"origin"`
 	Version string    `json:"version"`
+	You     string    `json:"you,omitempty"` // the name an answer from this caller would be recorded under
 	Listen  string    `json:"listen,omitempty"`
 	Folders []string  `json:"folders"`
 	Queues  []string  `json:"queues"`
@@ -131,6 +132,7 @@ type Status struct {
 type Active struct {
 	Task    string   `json:"task"`
 	Who     string   `json:"who"`
+	Request string   `json:"request,omitempty"` // why, in the person's words
 	Until   string   `json:"until"`
 	Allowed []string `json:"allowed"`
 }
@@ -141,6 +143,15 @@ type Waiting struct {
 	Title  string         `json:"title"`
 	Fields []broker.Field `json:"fields"`
 	Why    string         `json:"why"`
+	Asked  string         `json:"asked"`      // when
+	Undo   bool           `json:"reversible"` // whether it can be taken back afterwards
+}
+
+// Answer is what approving or declining a waiting action returns.
+type Answer struct {
+	Status string `json:"status"`          // executed, declined, denied or failed
+	Reason string `json:"reason"`          // in plain words
+	Entry  uint64 `json:"entry,omitempty"` // the last log record written for it
 }
 
 // Ended is what ending a grant returns.
@@ -150,10 +161,10 @@ type Ended struct {
 }
 
 type active struct {
-	task, token, who string
-	until            time.Time
-	allowed          []string
-	timer            *time.Timer
+	task, token, who, request string
+	until                     time.Time
+	allowed                   []string
+	timer                     *time.Timer
 }
 
 // Service is a running broker with its log.
@@ -320,7 +331,7 @@ func (s *Service) Grant(ctx context.Context, who string, g Grant) (Active, error
 	// Say in the log what kind of agent this is, so that nobody reading it
 	// later assumes more than was in force.
 	_ = s.b.Note(ctx, task, journal.System, "", "single agent over MCP: what the agent reads is returned to it as text", nil)
-	a := &active{task: task, token: tok, who: who, until: time.Now().Add(ttl), allowed: allowed}
+	a := &active{task: task, token: tok, who: who, request: g.Request, until: time.Now().Add(ttl), allowed: allowed}
 	// End it ourselves a moment before the broker would, so the receipt is kept.
 	a.timer = time.AfterFunc(ttl-2*time.Second, func() {
 		_, _ = s.endTask(context.Background(), task, "The grant's time ran out")
@@ -331,7 +342,7 @@ func (s *Service) Grant(ctx context.Context, who string, g Grant) (Active, error
 }
 
 func (a *active) describe() Active {
-	return Active{Task: a.task, Who: a.who, Until: a.until.UTC().Format(time.RFC3339), Allowed: a.allowed}
+	return Active{Task: a.task, Who: a.who, Request: a.request, Until: a.until.UTC().Format(time.RFC3339), Allowed: a.allowed}
 }
 
 // End ends the active grant and writes its receipt to the receipts directory.
@@ -388,7 +399,8 @@ func (s *Service) Status() Status {
 		a := cur.describe()
 		st.Active = &a
 		for _, p := range s.b.Pending(cur.task) {
-			st.Pending = append(st.Pending, Waiting{ID: p.ID, Title: p.Preview.Title, Fields: p.Preview.Fields, Why: p.Reason})
+			st.Pending = append(st.Pending, Waiting{ID: p.ID, Title: p.Preview.Title, Fields: p.Preview.Fields, Why: p.Reason,
+				Asked: p.Asked, Undo: p.Preview.Reversible})
 		}
 	}
 	return st

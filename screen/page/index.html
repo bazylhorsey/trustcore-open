@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Copyright 2026 The Trustcore Authors. SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approvals</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+
+<main id="lock" hidden>
+  <h1>Approvals</h1>
+  <p>Enter the code shown in the terminal where you started this screen.</p>
+  <form id="unlock">
+    <label for="code">Code</label>
+    <input id="code" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxxx-xxxxx-xxxxx">
+    <button class="primary" type="submit">Open</button>
+  </form>
+  <p id="lock-error" class="error" role="alert"></p>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <h1>Approvals</h1>
+    <p id="who"></p>
+  </header>
+
+  <p id="offline" class="banner" role="alert" hidden></p>
+
+  <main>
+    <section aria-labelledby="waiting-title">
+      <h2 id="waiting-title" aria-live="polite">Nothing is waiting for you</h2>
+      <p id="quiet">When the agent asks to send something out, it appears here. Nothing leaves until you answer.</p>
+      <div id="waiting"></div>
+    </section>
+
+    <section aria-labelledby="grant-title">
+      <h2 id="grant-title">What is open to the agent</h2>
+      <div id="grant"></div>
+    </section>
+
+    <section id="answered-section" aria-labelledby="answered-title" hidden>
+      <h2 id="answered-title">Answered while this page was open</h2>
+      <ul id="answered"></ul>
+    </section>
+  </main>
+
+  <footer><p id="log"></p></footer>
+</div>
+
+<noscript><p class="banner">This page needs JavaScript. You can use <code>trustcore-broker pending</code>, <code>approve</code> and <code>decline</code> in a terminal instead.</p></noscript>
+</body>
+</html>

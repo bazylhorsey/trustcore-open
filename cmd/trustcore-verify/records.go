@@ -126,10 +126,10 @@ func shortDigest(d string) string {
 // printRecord prints one record for a person to read.
 func printRecord(w io.Writer, width int, i int64, rec []byte) {
 	head := func(what, rest string) {
-		fmt.Fprintf(w, "\n%*d  %s\n", width, i, strings.TrimRight(what+"  "+rest, " "))
+		fmt.Fprintf(w, "\n%*d  %s\n", width, i, journal.Visible(strings.TrimRight(what+"  "+rest, " ")))
 	}
 	line := func(format string, a ...any) {
-		fmt.Fprintf(w, "%*s    %s\n", width, "", fmt.Sprintf(format, a...))
+		fmt.Fprintf(w, "%*s    %s\n", width, "", journal.Visible(fmt.Sprintf(format, a...)))
 	}
 
 	switch journal.TypeOf(rec) {
